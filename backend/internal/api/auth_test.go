@@ -118,6 +118,7 @@ func newEnvWith(t *testing.T, cfg envCfg) *env {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
+	t.Cleanup(e.notify.Wait) // before the store closes
 	e.bank = connector.NewFake()
 	box, err2 := secretbox.New(bytes.Repeat([]byte{42}, 32))
 	if err2 != nil {

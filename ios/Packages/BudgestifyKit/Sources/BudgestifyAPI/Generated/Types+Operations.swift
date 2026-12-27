@@ -290,7 +290,8 @@ public enum Operations {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
     ///
     ///
@@ -435,7 +436,7 @@ public enum Operations {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -3264,6 +3265,146 @@ public enum Operations {
             /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
             ///
             /// - Remark: Generated from `#/paths//users/{userId}/put(updateUser)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    public enum DeleteUser {
+        public static let id: Swift.String = "deleteUser"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/users/{userId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/users/{userId}/DELETE/path/userId`.
+                public var userId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - userId:
+                public init(userId: Swift.String) {
+                    self.userId = userId
+                }
+            }
+            public var path: Operations.DeleteUser.Input.Path
+            /// - Remark: Generated from `#/paths/users/{userId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteUser.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteUser.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DeleteUser.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.DeleteUser.Input.Path,
+                headers: Operations.DeleteUser.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// The User is deleted.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DeleteUser.Output.NoContent)
+            /// The User is deleted.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DeleteUser.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/default`.
             ///
             /// HTTP response code: `default`.
             case `default`(statusCode: Swift.Int, Components.Responses._Error)
@@ -26230,7 +26371,9 @@ public enum Operations {
     }
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
@@ -26395,7 +26538,7 @@ public enum Operations {
     }
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -26891,9 +27034,9 @@ public enum Operations {
     ///
     /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
     /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
-    /// replayed at the Prices of each day. An Account whose Positions come from a Connector only has the days stored
-    /// since the server keeps its cost: its past Positions are not known, and never guessed. A day on which any Account
-    /// cannot be told in full has no point.
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
     ///
     ///
     /// - Remark: HTTP `GET /portfolio/gain-history`.

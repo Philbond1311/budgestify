@@ -21,7 +21,7 @@ func authError(err error) (int, Error, error) {
 	var rl *auth.RateLimitedError
 	switch {
 	case errors.As(err, &rl):
-		return http.StatusTooManyRequests, Error{Code: "rate_limited", Message: "too many failed logins"}, nil
+		return http.StatusTooManyRequests, Error{Code: "rate_limited", Message: "too many logins, try again later"}, nil
 	case errors.Is(err, auth.ErrBusy):
 		return http.StatusServiceUnavailable, Error{Code: "server_busy", Message: "too many logins at once, try again in a moment"}, nil
 	case errors.Is(err, auth.ErrInvalidCredentials):
@@ -100,6 +100,13 @@ func appClient(ctx context.Context, deviceName string) auth.Client {
 	return auth.Client{OldToken: old, DeviceName: strings.TrimSpace(deviceName)}
 }
 
+// appSessionOpened tells u that a device logged in as them.
+func (s Server) appSessionOpened(ctx context.Context, u auth.User, deviceName string) {
+	if s.notify != nil {
+		s.notify.AppSessionOpened(ctx, u.ID, deviceName)
+	}
+}
+
 // AppLogin checks a password and starts an App session.
 func (s Server) AppLogin(ctx context.Context, req AppLoginRequestObject) (AppLoginResponseObject, error) {
 	_, r := rawHTTP(ctx)
@@ -109,6 +116,7 @@ func (s Server) AppLogin(ctx context.Context, req AppLoginRequestObject) (AppLog
 		code, body, err := authError(err)
 		return AppLogindefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	s.appSessionOpened(ctx, u, req.Body.DeviceName)
 	return AppLogin200JSONResponse{Token: tok, User: userJSON(u)}, nil
 }
 
@@ -128,9 +136,11 @@ func (s Server) AppRegister(ctx context.Context, req AppRegisterRequestObject) (
 func (s Server) AppOidcLogin(ctx context.Context, req AppOidcLoginRequestObject) (AppOidcLoginResponseObject, error) {
 	u, tok, err := s.auth.AppOIDCLogin(ctx, req.Body.Code, req.Body.Verifier, appClient(ctx, req.Body.DeviceName))
 	if err != nil {
+		retryAfter(ctx, err)
 		code, body, err := authError(err)
 		return AppOidcLogindefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	s.appSessionOpened(ctx, u, req.Body.DeviceName)
 	return AppOidcLogin200JSONResponse{Token: tok, User: userJSON(u)}, nil
 }
 
@@ -265,7 +275,10 @@ func (s Server) OidcCallback(ctx context.Context, req OidcCallbackRequestObject)
 		return redirect("/login?error=" + code)
 	}
 	_, r := rawHTTP(ctx)
+	var limited *auth.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		return fail("rate_limited"), nil
 	case errors.Is(err, auth.ErrOIDCAlreadyLinked):
 		return fail("oidc_already_linked"), nil
 	case errors.Is(err, auth.ErrOIDCNoAccount):

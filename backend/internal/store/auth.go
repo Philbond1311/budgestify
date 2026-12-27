@@ -70,9 +70,9 @@ func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	return u, err
 }
 
-// Users lists every user, oldest first.
+// Users lists every user but the deleted ones, oldest first.
 func (s *Store) Users(ctx context.Context) ([]User, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY created_at, id`)
+	rows, err := s.read.QueryContext(ctx, `SELECT `+userCols+` FROM users WHERE deleted_at IS NULL ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return out, rows.Err()
 }
 
-// CountUsers is the number of users.
+// CountUsers is the number of users, deleted ones included: the server stays set up.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	var n int
 	err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM users`).Scan(&n)

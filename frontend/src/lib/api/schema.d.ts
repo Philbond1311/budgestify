@@ -55,7 +55,8 @@ export interface paths {
          * Log in with a login and password
          * @description Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
          *     and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-         *     password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+         *     password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+         *     past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
          *     passwords are being checked at once.
          */
         post: operations["login"];
@@ -77,7 +78,7 @@ export interface paths {
         /**
          * Log a native app in with a login and password
          * @description Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-         *     is set. An App session sent along is ended.
+         *     is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
          */
         post: operations["appLogin"];
         delete?: never;
@@ -448,7 +449,17 @@ export interface paths {
          */
         put: operations["updateUser"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a disabled User for good (admin)
+         * @description Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+         *     the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+         *     Household stay, with their display name as author. They leave their other Households; one that would be left without
+         *     an admin gets its longest-standing Member. This cannot be undone.
+         *
+         *     409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+         *     them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+         */
+        delete: operations["deleteUser"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5694,6 +5705,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ManagedUser"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The User is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

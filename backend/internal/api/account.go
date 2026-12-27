@@ -122,6 +122,37 @@ func (s Server) UpdateUser(ctx context.Context, req UpdateUserRequestObject) (Up
 	return UpdateUser200JSONResponse(managedUserJSON(m)), nil
 }
 
+// DeleteUser deletes a disabled User for good (admin).
+func (s Server) DeleteUser(ctx context.Context, req DeleteUserRequestObject) (DeleteUserResponseObject, error) {
+	u, _ := currentUser(ctx)
+	if err := s.auth.CheckDisabled(ctx, u, req.UserId); err != nil {
+		code, body, err := authError(err)
+		return DeleteUserdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	// asked first: a refusal must not have unlinked their banks
+	err := s.ledger.MayEraseUser(ctx, req.UserId)
+	if err == nil && s.conns != nil {
+		if err := s.conns.UnlinkAll(ctx, req.UserId); err != nil {
+			code, body, err := connError(err)
+			return DeleteUserdefaultJSONResponse{StatusCode: code, Body: body}, err
+		}
+	}
+	if err == nil {
+		err = s.ledger.EraseUser(ctx, req.UserId)
+	}
+	if err != nil {
+		code, body, err := ledgerError(err)
+		switch body.Code { // the Admin may not be a Member: neither the amount nor the charge is theirs to read
+		case "balance_not_settled":
+			body.Message = "the user's balance in a household is not settled"
+		case "named_in_rule":
+			body.Message = "a split rule of a household names the user"
+		}
+		return DeleteUserdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	return DeleteUser204Response{}, nil
+}
+
 // UnlinkUserConnections unlinks every bank of a disabled User (admin).
 func (s Server) UnlinkUserConnections(ctx context.Context, req UnlinkUserConnectionsRequestObject) (UnlinkUserConnectionsResponseObject, error) {
 	u, _ := currentUser(ctx)

@@ -57,6 +57,8 @@
 	let disabling = $state('');
 	/** The disabled User whose banks are about to be unlinked. */
 	let unlinking = $state('');
+	/** The disabled User about to be deleted. */
+	let deleting = $state('');
 
 	async function resetLink(u: ManagedUser) {
 		busy = true;
@@ -105,6 +107,25 @@
 			return;
 		}
 		toast.success(t('users.banksUnlinked', { name: u.displayName }));
+	}
+
+	async function deleteUser(u: ManagedUser) {
+		busy = true;
+		error = '';
+		const res = await request(
+			api.DELETE('/users/{userId}', { params: { path: { userId: u.id } } })
+		);
+		busy = false;
+		deleting = '';
+		if (!res.ok) {
+			error =
+				res.code === 'balance_not_settled' || res.code === 'named_in_rule'
+					? t('users.deleteBlocked', { name: u.displayName })
+					: res.message;
+			return;
+		}
+		users = users?.filter((x) => x.id !== u.id) ?? null;
+		toast.success(t('users.deleted', { name: u.displayName }));
 	}
 
 	async function copy() {
@@ -222,6 +243,14 @@
 							<Button size="sm" variant="ghost" onclick={() => (unlinking = '')}>
 								{t('common.cancel')}
 							</Button>
+						{:else if deleting === u.id}
+							<p class="w-full text-sm">{t('users.confirmDelete', { name: u.displayName })}</p>
+							<Button size="sm" variant="destructive" disabled={busy} onclick={() => deleteUser(u)}>
+								{t('users.delete')}
+							</Button>
+							<Button size="sm" variant="ghost" onclick={() => (deleting = '')}>
+								{t('common.cancel')}
+							</Button>
 						{:else if u.disabled}
 							<Button size="sm" variant="outline" onclick={() => (unlinking = u.id)}>
 								{t('users.unlinkBanks')}
@@ -233,6 +262,9 @@
 								onclick={() => setDisabled(u, false)}
 							>
 								{t('users.enable')}
+							</Button>
+							<Button size="sm" variant="destructive" onclick={() => (deleting = u.id)}>
+								{t('users.delete')}
 							</Button>
 						{:else}
 							<Button size="sm" variant="outline" disabled={busy} onclick={() => resetLink(u)}>

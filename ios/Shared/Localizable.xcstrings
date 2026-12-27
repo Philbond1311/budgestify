@@ -16595,13 +16595,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Positions from your bank are replaced at each sync: only their prices are kept as history, not past quantities."
+            "value" : "Positions from your bank are replaced at each sync. The operations it reports are listed but do not change them."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les positions de ta banque sont remplacées à chaque synchronisation : seuls leurs prix sont conservés dans l’historique, pas les quantités passées."
+            "value" : "Les positions qui viennent de votre banque sont remplacées à chaque synchronisation. Les opérations qu’elle indique sont listées, mais ne les modifient pas."
           }
         }
       }
@@ -25309,6 +25309,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solde prévu"
+          }
+        }
+      }
+    },
+    "push.app_session_opened.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(device)@ logged in to your account on %2$(time)@. If it was not you, end that session and change your password."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(device)@ s’est connecté à ton compte le %2$(time)@. Si ce n’était pas toi, ferme cette session et change ton mot de passe."
+          }
+        }
+      }
+    },
+    "push.app_session_opened.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New login: %1$(device)@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle connexion : %1$(device)@"
           }
         }
       }
@@ -39695,6 +39729,23 @@
         }
       }
     },
+    "users.confirmDelete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %1$(name)@ for good? Their login, personal accounts, private expenses and settings are erased, their banks are unlinked, and joint accounts fed by them stop updating. What they shared stays, under their name. This cannot be undone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer %1$(name)@ définitivement ? Son identifiant, ses comptes personnels, ses dépenses privées et ses réglages sont effacés, ses banques sont déliées, et les comptes communs qu’elles alimentent ne seront plus mis à jour. Ce qui a été partagé reste, sous son nom. C’est irréversible."
+          }
+        }
+      }
+    },
     "users.confirmDisable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39725,6 +39776,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Délier toutes les banques connectées par %1$(name)@ ? Les comptes communs qu’elles alimentent ne seront plus mis à jour non plus. Les dépenses importées restent. Seule cette personne pourra les relier, une fois réactivée."
+          }
+        }
+      }
+    },
+    "users.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete for good"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer définitivement"
+          }
+        }
+      }
+    },
+    "users.deleteBlocked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(name)@ still owes or is owed money in a household, or one of its split rules names them. Nothing was deleted. Enable them again to settle that first."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(name)@ doit encore de l’argent dans un foyer, ou on lui en doit, ou une règle de partage du foyer cite son nom. Rien n’a été supprimé. Réactive cette personne pour régler ça d’abord."
+          }
+        }
+      }
+    },
+    "users.deleted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(name)@ is deleted."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(name)@ est supprimé."
           }
         }
       }

@@ -42,6 +42,8 @@ const (
 	loginFailsPerLogin = 5
 	loginFailsPerIP    = 20
 	loginFailWindow    = 15 * time.Minute
+	// loginsPerUser is how many sessions one User may open in loginFailWindow, whatever the way in
+	loginsPerUser = 20
 )
 
 // Errors callers map to responses.
@@ -78,11 +80,11 @@ func (in RegisterInput) validate() error {
 	return nil
 }
 
-// RateLimitedError is returned by Login when too many attempts failed recently.
+// RateLimitedError is returned when too many logins failed recently, or too many sessions were opened.
 type RateLimitedError struct{ RetryAfter time.Duration }
 
 func (e *RateLimitedError) Error() string {
-	return fmt.Sprintf("too many failed logins, retry in %s", e.RetryAfter)
+	return fmt.Sprintf("too many logins, retry in %s", e.RetryAfter)
 }
 
 // User is the logged-in person.
@@ -97,6 +99,7 @@ type Service struct {
 	// cheap counts what costs the caller nothing (reset links, OIDC logins), apart from limiter: such requests must not
 	// be able to fill its table and push the counters of real logins out
 	cheap        *limiter
+	opened       *limiter // sessions opened, by User: apart too, so that no flood of invented logins pushes them out
 	onUserCreate func(ctx context.Context, l store.Ledger, u store.User) error
 }
 
@@ -114,7 +117,7 @@ func New(st *store.Store, o Options) *Service {
 		o.Now = time.Now
 	}
 	s := &Service{st: st, now: o.Now, onUserCreate: o.OnUserCreate, limiter: newLimiter(loginFailWindow, limiterMaxKeys),
-		cheap: newLimiter(loginFailWindow, limiterMaxKeys)}
+		cheap: newLimiter(loginFailWindow, limiterMaxKeys), opened: newLimiter(loginFailWindow, limiterMaxKeys)}
 	if o.OIDC.Issuer != "" {
 		s.oidc = &oidcClient{cfg: o.OIDC, http: &http.Client{Timeout: oidcTimeout}}
 	}
@@ -258,20 +261,28 @@ func expired(sess store.Session, now time.Time) bool {
 }
 
 // startSession opens a session of u. passwordHash is the one the login was checked against, "" without password:
-// store.ErrNotFound when it changed since, or when u was disabled.
+// store.ErrNotFound when it changed since, or when u was disabled. *RateLimitedError past loginsPerUser.
 func (s *Service) startSession(ctx context.Context, u User, c Client, passwordHash string) (string, error) {
 	tok, err := newToken()
 	if err != nil {
 		return "", err
 	}
 	now := s.now()
+	wait, release := s.opened.reserve(now, limitedKey{key: u.ID, max: loginsPerUser})
+	if wait > 0 {
+		return "", &RateLimitedError{RetryAfter: wait}
+	}
 	old, lifetime := SessionID(c.OldToken), AbsoluteTimeout
 	if c.DeviceName != "" {
 		lifetime = AppAbsoluteTimeout
 	}
 	err = s.st.CreateSession(ctx, store.Session{TokenHash: hashToken(tok), UserID: u.ID, CreatedAt: now.Unix(),
 		LastSeenAt: now.Unix(), ExpiresAt: now.Add(lifetime).Unix(), UserAgent: userAgent(ctx), DeviceName: c.DeviceName}, old, passwordHash)
-	return tok, err
+	if err != nil {
+		release()
+		return "", err
+	}
+	return tok, nil
 }
 
 // InvitationStatus is the state of an invitation.

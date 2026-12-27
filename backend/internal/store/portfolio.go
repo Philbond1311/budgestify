@@ -634,9 +634,9 @@ func (l Ledger) Snapshots(ctx context.Context, scope, scopeID, currency, from, t
 	return out, rows.Err()
 }
 
-// UserIDs lists every User id.
+// UserIDs lists every User id, but the deleted ones.
 func (l Ledger) UserIDs(ctx context.Context) ([]string, error) {
-	return l.strings(ctx, `SELECT id FROM users ORDER BY id`)
+	return l.strings(ctx, `SELECT id FROM users WHERE deleted_at IS NULL ORDER BY id`)
 }
 
 // HouseholdIDs lists every Household id.

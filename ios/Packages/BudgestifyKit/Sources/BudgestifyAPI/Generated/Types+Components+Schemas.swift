@@ -7308,6 +7308,8 @@ extension Components {
             public var amount: Components.Schemas.Money
             /// - Remark: Generated from `#/components/schemas/Operation/fees`.
             public var fees: Components.Schemas.Money
+            /// The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions.
+            ///
             /// - Remark: Generated from `#/components/schemas/Operation/externalId`.
             public var externalId: Swift.String?
             /// Creates a new `Operation`.
@@ -7323,7 +7325,7 @@ extension Components {
             ///   - price:
             ///   - amount:
             ///   - fees:
-            ///   - externalId:
+            ///   - externalId: The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions.
             public init(
                 id: Swift.String,
                 accountId: Swift.String,
