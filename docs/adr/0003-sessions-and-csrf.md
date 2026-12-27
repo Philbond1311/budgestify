@@ -75,7 +75,7 @@ Supersedes "their bank connections keep feeding the Accounts" above.
   (`import_history`, ADR 0008).
 - An Admin may unlink all the banks of a disabled User (`DELETE /users/{id}/connections`), without being told which or how
   many. For a User who is not disabled it is refused: that choice is theirs.
-- Not done: deleting a User and what belongs only to them.
+- Not done: deleting a User and what belongs only to them (done since, see below).
 
 ## Addendum (2026-12-24): Linked identities and logins in flight (#188, #190)
 - An identity is a way to log in as strong as the password, so linking one asks for what changing the password does: the
@@ -94,3 +94,18 @@ A successful login gives its slot of the failure limit back, so whoever knew a p
 User now opens at most 20 sessions in 15 minutes, counted together for passwords, OIDC and native apps, in a table of their own.
 Past that the answer is the 429 of the failure limit, or a redirect to `/login?error=rate_limited` for OIDC. A login that opens no
 session does not count. Only someone who can already log in as the User can use the limit up.
+
+## Addendum (2026-12-27): deleting a User (#8)
+- An Admin deletes a User for good (`DELETE /users/{id}`), only once disabled: two steps, since nothing brings them back.
+- Gone, in one transaction: login, password, Linked identities, sessions, channels and settings; personal Accounts with their
+  private lines, investments, plan and History; the Households nobody else ever took part in. Their banks are unlinked first.
+- Kept: Shared lines and the History of a Household, with the User as author. The row of `users` stays for that, with the
+  display name and nothing else (`deleted_at`); the login is free again. A personal Account that holds Shared lines stays as a
+  deleted Account without a name or balance.
+- A private line that something Shared points to (the other leg of a Transfer with a joint Account, the payment of a
+  Settlement) stays without its text, category and note: the Member balances are computed from it. Nobody can see it.
+- They leave their other Households under the usual rules (0013): an unsettled balance or a Split rule that names them refuses
+  the deletion, without telling the Admin the amount or the charge. A Household left without an admin gets its longest-standing
+  Member who can log in.
+- A Household whose other Members all left before them stays, with nobody in it: lines on those Members' own Accounts belong to it.
+- Backups made before the deletion still hold everything.

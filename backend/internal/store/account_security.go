@@ -131,7 +131,7 @@ func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled boo
 		if disabled {
 			at = now
 		}
-		if err := affected(tx.ExecContext(ctx, `UPDATE users SET disabled_at = ?, updated_at = ? WHERE id = ?`, at, now, userID)); err != nil {
+		if err := affected(tx.ExecContext(ctx, `UPDATE users SET disabled_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, at, now, userID)); err != nil {
 			return err
 		}
 		if !disabled {

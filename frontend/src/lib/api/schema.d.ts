@@ -449,7 +449,17 @@ export interface paths {
          */
         put: operations["updateUser"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a disabled User for good (admin)
+         * @description Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+         *     the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+         *     Household stay, with their display name as author. They leave their other Households; one that would be left without
+         *     an admin gets its longest-standing Member. This cannot be undone.
+         *
+         *     409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+         *     them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+         */
+        delete: operations["deleteUser"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5695,6 +5705,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ManagedUser"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The User is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
