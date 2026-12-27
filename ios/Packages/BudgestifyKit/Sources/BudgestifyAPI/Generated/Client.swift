@@ -237,7 +237,8 @@ public struct Client: APIProtocol {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
     ///
     ///
@@ -328,7 +329,7 @@ public struct Client: APIProtocol {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -1877,6 +1878,74 @@ public struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    public func deleteUser(_ input: Operations.DeleteUser.Input) async throws -> Operations.DeleteUser.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.DeleteUser.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/users/{}",
+                    parameters: [
+                        input.path.userId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .delete
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
                 default:
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
@@ -14691,7 +14760,9 @@ public struct Client: APIProtocol {
     }
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
@@ -14782,7 +14853,7 @@ public struct Client: APIProtocol {
     }
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -15048,9 +15119,9 @@ public struct Client: APIProtocol {
     ///
     /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
     /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
-    /// replayed at the Prices of each day. An Account whose Positions come from a Connector only has the days stored
-    /// since the server keeps its cost: its past Positions are not known, and never guessed. A day on which any Account
-    /// cannot be told in full has no point.
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
     ///
     ///
     /// - Remark: HTTP `GET /portfolio/gain-history`.
