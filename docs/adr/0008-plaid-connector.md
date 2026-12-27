@@ -149,3 +149,8 @@ their total beside Left to live. Visibility is the Account's.
 
 ## Addendum (2026-12-23)
 See 0021: a joint bank account another Member already feeds is ignored.
+
+## Addendum (2026-12-27): native apps connect a bank on the server's page (#4)
+The native apps open the server's web page to connect a bank or to log in to it again. Plaid's native SDKs are closed source, and
+linking one into an app under AGPL-3.0 raises a licence question that nothing here needs answered: the page works, and the apps
+stay free of proprietary code. Everything else about banks is in the apps.
