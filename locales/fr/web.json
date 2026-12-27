@@ -702,6 +702,8 @@
   "push.cap_near.body": "Les dépenses de {category} sont à 80 % de leur plafond ou plus, et il reste {days} jours dans le mois.",
   "push.coherence_alert.title": "Plafonds à vérifier : {category}",
   "push.coherence_alert.body": "Les plafonds des sous-catégories de {category} dépassent son propre plafond.",
+  "push.app_session_opened.title": "Nouvelle connexion : {device}",
+  "push.app_session_opened.body": "{device} s’est connecté à ton compte le {time}. Si ce n’était pas toi, ferme cette session et change ton mot de passe.",
   "push.summary.title": "Budgestify",
   "push.summary.body": "{count} nouvelles alertes : ouvre l’app pour les voir.",
   "home.scope.personal": "Tous tes comptes, {month}",

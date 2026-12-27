@@ -88,3 +88,9 @@ Supersedes "their bank connections keep feeding the Accounts" above.
   such an identity makes a new User if it logs in before being linked again.
 - A session is stored only if the User is still enabled and, for a password login, if the password is still the one that was
   checked, in the same transaction. A login in flight during a password change is refused.
+
+## Addendum (2026-12-27): successful logins are limited too (#7)
+A successful login gives its slot of the failure limit back, so whoever knew a password could open sessions without end. One
+User now opens at most 20 sessions in 15 minutes, counted together for passwords, OIDC and native apps, in a table of their own.
+Past that the answer is the 429 of the failure limit, or a redirect to `/login?error=rate_limited` for OIDC. A login that opens no
+session does not count. Only someone who can already log in as the User can use the limit up.

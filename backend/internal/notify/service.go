@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -111,6 +112,7 @@ type Service struct {
 	outbound Outbound
 	relay    bool
 
+	sending  sync.WaitGroup // alerts sent outside a sweep
 	mu       sync.Mutex
 	lastTest map[string]time.Time
 	events   map[string][]time.Time
@@ -377,6 +379,62 @@ func (s *Service) SendTest(ctx context.Context, userID string) (int, error) {
 		return 0, err
 	}
 	return s.deliver(ctx, subs, Alert{Key: "test|" + uuid.NewString(), Kind: KindTest, URL: "/"}), nil
+}
+
+// AppSessionOpened tells a User, everywhere they receive alerts, that a native app logged in as them. It returns at once: the
+// login does not wait for the sends (see Wait). Failures are logged.
+func (s *Service) AppSessionOpened(ctx context.Context, userID, device string) {
+	s.sending.Go(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), userBudget)
+		defer cancel()
+		if err := s.appSessionOpened(ctx, userID, device); err != nil {
+			slog.ErrorContext(ctx, "alert of a new app session", "user", userID, "err", err)
+		}
+	})
+}
+
+// Wait returns once the alerts AppSessionOpened started are sent: before the store closes.
+func (s *Service) Wait() { s.sending.Wait() }
+
+func (s *Service) appSessionOpened(ctx context.Context, userID, device string) error {
+	at, err := s.ledger.LocalTime(ctx, userID, "")
+	if err != nil {
+		return err
+	}
+	// the device names itself, before anyone has checked it: one line of text
+	device = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, device)), " ")
+	a := Alert{Key: string(KindAppSession) + "|" + uuid.NewString(), Kind: KindAppSession, URL: "/settings/security",
+		Params: map[string]string{"device": device, "time": at.Format("2006-01-02 15:04")}}
+	subs, err := s.st.PushSubscriptions(ctx, userID)
+	if err != nil {
+		return err
+	}
+	var chans []store.NotificationChannel
+	if s.box != nil {
+		all, err := s.st.NotificationChannels(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for _, c := range all {
+			if c.Enabled {
+				chans = append(chans, c)
+			}
+		}
+	}
+	var devs []store.PushDevice
+	if s.relay {
+		if devs, err = s.st.PushDevices(ctx, userID); err != nil {
+			return err
+		}
+	}
+	s.deliver(ctx, subs, a)
+	s.deliverExtra(ctx, chans, devs, a)
+	return nil
 }
 
 // Sweep computes and sends the new alerts of every subscribed User, then forgets old sent alerts.

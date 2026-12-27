@@ -55,7 +55,8 @@ export interface paths {
          * Log in with a login and password
          * @description Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
          *     and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-         *     password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+         *     password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+         *     past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
          *     passwords are being checked at once.
          */
         post: operations["login"];
@@ -77,7 +78,7 @@ export interface paths {
         /**
          * Log a native app in with a login and password
          * @description Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-         *     is set. An App session sent along is ended.
+         *     is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
          */
         post: operations["appLogin"];
         delete?: never;

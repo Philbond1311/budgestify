@@ -221,6 +221,7 @@ func serve() error {
 		return err
 	}
 	// deferred after st.Close, so it runs first: shutdown waits for a running sweep before closing the store
+	defer notifySvc.Wait()
 	// loops stop with the server, also when ListenAndServe fails; deferred after st.Close, so they finish
 	// (Wait) before the store closes
 	loopCtx, cancelLoops := context.WithCancel(ctx)

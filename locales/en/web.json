@@ -702,6 +702,8 @@
   "push.cap_near.body": "Spending in {category} is at 80% of its Cap or more, with {days} days left in the month.",
   "push.coherence_alert.title": "Caps to check: {category}",
   "push.coherence_alert.body": "The Caps of the subcategories of {category} add up to more than its own Cap.",
+  "push.app_session_opened.title": "New login: {device}",
+  "push.app_session_opened.body": "{device} logged in to your account on {time}. If it was not you, end that session and change your password.",
   "push.summary.title": "Budgestify",
   "push.summary.body": "{count} new alerts: open the app to see them.",
   "home.scope.personal": "All your accounts, {month}",
