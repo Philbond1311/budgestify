@@ -2554,7 +2554,9 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Account/historyLoading`.
             public var historyLoading: Swift.Bool?
             /// True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
-            /// UI flags it and offers the align action. Never true for a loan. Present with `bankBalance`.
+            /// UI flags it and offers the align action. Never true for a loan, nor while a payment not posted on both sides
+            /// yet explains the difference (`alignOpeningBalance` is then the current opening balance). Present with
+            /// `bankBalance`.
             ///
             ///
             /// - Remark: Generated from `#/components/schemas/Account/driftPersistent`.

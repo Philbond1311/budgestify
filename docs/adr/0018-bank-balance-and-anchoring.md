@@ -63,3 +63,19 @@ was positive. Plaid's `balances.current`, `available` and `limit` were decoded a
 - While the provider still loads the history (`history_complete` false at the last sync) no Drift is flagged and align is
   refused (409); the UI says the bank is still loading the history.
 - Aligning on a drift caused by a missing line hides it in the opening balance; the History keeps the old value.
+
+## Addendum (2026-12-28): card payments
+Paying a card flagged a Drift, for three reasons:
+- **A payment typed by hand was imported again.** Adoption (0008) wants a similar description, and a bank never words a
+  payment as its User did ("PAYMENT THANK YOU"). A Transfer leg typed by hand is now adopted on its amount alone, up to
+  `PaymentDays` = 5 days away, unless the Connector says the line is something else than a move of money. A line worded alike
+  still comes first.
+- **The bank counts a payment before posting it.** Contrary to what is said above, some banks' `current` includes pending
+  lines. A Drift equal to the Account's pending lines (all, those going one way, or one) is not flagged.
+- **One side is posted days before the other.** When a card is one of the two Accounts, a Drift equal to a payment posted on
+  the other Account only is not flagged for `PaymentDays`; nor is a typed Transfer leg the bank has not posted.
+
+While a payment explains the Drift, aligning writes nothing: the payment baked into the opening balance would make the
+opposite Drift the day its line comes. The figure still shows on the Account's page. The comparison is on the exact amount,
+so a payment on top of another difference is still flagged. Lines already imported twice are not repaired: delete the typed
+Transfer, then align if the opening balance was aligned meanwhile.

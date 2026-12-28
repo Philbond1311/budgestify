@@ -123,7 +123,8 @@ func (e *TargetsError) Is(target error) bool { return target == ErrConflict }
 // A line whose ExternalID is known gets its amount, date and description updated (its category, note, tags and
 // Household stay the User's); a line a User deleted is never revived. An unknown line first looks for a line to
 // adopt on its Account: same amount, dated at most AdoptWindowDays away, a similar description (similar), with
-// no live link to a connection; the nearest date wins, then the equal description, then the oldest. An adopted
+// no live link to a connection; the nearest date wins, then the equal description, then the oldest. Failing that, a
+// Transfer leg typed by hand is adopted whatever its description, up to PaymentDays away. An adopted
 // line only gets the new ExternalID and connection: nothing else changes. Otherwise a new line is recorded,
 // owned by its Account's owner (Shared on a joint Account). Lines are applied in date then id order, each
 // adopting at most one line, so twin purchases stay two lines. Removed ids are soft-deleted. Every change of a
@@ -420,34 +421,42 @@ func (s *Service) importLine(ctx context.Context, sc scope, imp *importer, connI
 // SkipAdoptedGone when the adopted line was deleted (it stays deleted), or "" when none matches.
 func adopt(ctx context.Context, l store.Ledger, accountID, connID string, in ImportedLine, desc string, removed []string) (string, error) {
 	d, _ := time.Parse(time.DateOnly, string(in.Date))
-	from := d.AddDate(0, 0, -AdoptWindowDays).Format(time.DateOnly)
-	to := d.AddDate(0, 0, AdoptWindowDays).Format(time.DateOnly)
+	from := d.AddDate(0, 0, -PaymentDays).Format(time.DateOnly)
+	to := d.AddDate(0, 0, PaymentDays).Format(time.DateOnly)
 	cands, err := l.AdoptionCandidates(ctx, accountID, in.Amount.Minor(), from, to, removed)
 	if err != nil {
 		return "", err
 	}
 	want := words(desc)
-	best, bestScore := -1, [3]int{}
+	// a bank never words a payment between two Accounts as its User did: the amount is enough for a typed Transfer leg
+	mayMove := in.CategoryPrimary == "" || categorise.IsTransfer(categorise.Query{Primary: in.CategoryPrimary, Detailed: in.CategoryDetailed})
+	best, bestScore := -1, [4]int{}
 	for i, c := range cands {
 		got := words(c.Description)
-		if said, err := l.ConnectorDescription(ctx, c.ID); err != nil {
+		said, err := l.ConnectorDescription(ctx, c.ID)
+		if err != nil {
 			return "", err
-		} else if said != "" { // a User may have renamed it: compare what the bank said
-			got = words(said)
 		}
-		if !similar(want, got) {
-			continue
+		if said != "" { // a User may have renamed it: compare what the bank said
+			got = words(said)
 		}
 		cd, _ := time.Parse(time.DateOnly, c.Date)
 		gap := int(cd.Sub(d).Hours() / 24)
 		if gap < 0 {
 			gap = -gap
 		}
+		byAmount := 0 // a line worded alike comes first
+		if gap > AdoptWindowDays || !similar(want, got) {
+			if !mayMove || !typedLeg(c, said) {
+				continue
+			}
+			byAmount = 1
+		}
 		equal := 1
 		if strings.Join(want, " ") == strings.Join(got, " ") {
 			equal = 0
 		}
-		score := [3]int{gap, equal, i} // candidates come by date then id
+		score := [4]int{byAmount, gap, equal, i} // candidates come by date then id
 		if best < 0 || less(score, bestScore) {
 			best, bestScore = i, score
 		}
@@ -468,7 +477,7 @@ func adopt(ctx context.Context, l store.Ledger, accountID, connID string, in Imp
 	return c.ID, nil
 }
 
-func less(a, b [3]int) bool {
+func less(a, b [4]int) bool {
 	for i := range a {
 		if a[i] != b[i] {
 			return a[i] < b[i]
@@ -626,7 +635,8 @@ func (im *importer) transferPool(ctx context.Context) ([]string, error) {
 }
 
 // legsStillMatch: after the provider's change to leg, it still is one leg of its Transfer when the amount is the
-// same and the new date is within AdoptWindowDays of the other leg's (the window detection used).
+// same and the new date is within AdoptWindowDays of the other leg's (the window detection used), or PaymentDays for a
+// Transfer typed by hand (the window adoption used).
 func legsStillMatch(ctx context.Context, l store.Ledger, leg store.TransactionRow, in ImportedLine) (bool, error) {
 	if leg.AmountMinor != in.Amount.Minor() {
 		return false, nil
@@ -638,6 +648,10 @@ func legsStillMatch(ctx context.Context, l store.Ledger, leg store.TransactionRo
 	if leg.Date == string(in.Date) || len(legs) == 1 {
 		return true, nil // a User may have linked lines further apart, or with no other leg here
 	}
+	window := float64(AdoptWindowDays)
+	if leg.CreatedBy != "" {
+		window = PaymentDays
+	}
 	nd, _ := time.Parse(time.DateOnly, string(in.Date))
 	for _, o := range legs {
 		if o.ID == leg.ID {
@@ -647,7 +661,7 @@ func legsStillMatch(ctx context.Context, l store.Ledger, leg store.TransactionRo
 		if err != nil {
 			return false, nil
 		}
-		if gap := nd.Sub(od).Hours() / 24; gap >= -AdoptWindowDays && gap <= AdoptWindowDays {
+		if gap := nd.Sub(od).Hours() / 24; gap >= -window && gap <= window {
 			return true, nil
 		}
 	}

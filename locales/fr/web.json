@@ -1533,7 +1533,7 @@
   "history.source.bank_balance_align": "Aligné sur le solde de la banque",
   "accounts.bank.stale": "Ta banque n’a pas synchronisé ce solde depuis plus de 3 jours : il est peut-être périmé.",
   "accounts.drift.loading": "Ta banque charge encore ton historique : l’écart avec son solde sera jugé une fois qu’il sera complet.",
-  "accounts.drift.recentTyped": "L’écart vient de transactions que tu as saisies toi-même ces 2 derniers jours et que la banque n’a pas encore comptabilisées. Il devrait disparaître dès qu’elle le fera.",
+  "accounts.drift.recentTyped": "L’écart vient d’un paiement entre deux comptes qui n’est pas encore comptabilisé des deux côtés, ou de transactions que tu as saisies toi-même ces derniers jours. Il devrait disparaître dès que la banque les comptabilisera.",
   "review.always": "Toujours (créer une règle)",
   "review.ruleCreated": "{count, plural, one {Règle créée.} other {# règles créées.}}",
   "rules.field.merchant": "Le marchand est",
