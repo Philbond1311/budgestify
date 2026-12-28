@@ -7,6 +7,7 @@ import (
 	"github.com/Rombond/budgestify/backend/internal/connections"
 	"github.com/Rombond/budgestify/backend/internal/connector"
 	"github.com/Rombond/budgestify/backend/internal/ledger"
+	"github.com/Rombond/budgestify/backend/internal/portfolio"
 )
 
 // Paying a card from a chequing account must leave no Drift behind on either (ADR 0018). Synthetic data only.
@@ -74,18 +75,57 @@ func TestATypedCardPaymentIsAdoptedWhateverTheBankCallsIt(t *testing.T) {
 	}
 }
 
-func TestACardPaymentTheBankCountsBeforePostingItIsNotFlagged(t *testing.T) {
+func TestACardPaymentTheBankCountsBeforePostingItIsInTheBalance(t *testing.T) {
+	c := newCardFixture(t)
+	day := c.day()
+	p := tx("p-in", "card", 50000, day, "PAYMENT THANK YOU")
+	p.Pending = true
+	buy := tx("p-buy", "card", -1200, day, "CAFE")
+	buy.Pending = true
+	c.bank.Added("pay", p, buy)
+	ok[connections.SyncResult](t)(c.sync("ann", c.conn.ID))
+	// the bank does not count them yet: neither does the balance
+	if got := c.acct("ann", c.card.ID); got.Balance.Minor() != -50000 {
+		t.Errorf("balance %d before the bank counts the payment", got.Balance.Minor())
+	}
+
+	c.bank.SetBalance("pay", "card", bal(0))
+	c.syncs()
+	c.check(c.card.ID, 0, false)
+	if got := c.acct("ann", c.card.ID); got.Balance.Minor() != 0 || got.Bank.AlignOpening.Minor() != -50000 {
+		t.Errorf("balance %d, aligning would set %d", got.Balance.Minor(), got.Bank.AlignOpening.Minor())
+	}
+	worth := portfolio.New(c.st, c.led, portfolio.Options{Now: c.clock})
+	if nw := ok[portfolio.NetWorth](t)(worth.NetWorth(ctx, "ann", "", "", "CAD")); nw.Liabilities.Minor() != 0 || nw.Total.Minor() != 100000 {
+		t.Errorf("net worth = %+v", nw)
+	}
+	if err := c.led.AlignBalance(ctx, "ann", c.card.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// a line typed today, that the bank does not know yet, does not take the payment back out
+	typed := ok[ledger.Transaction](t)(c.led.Record(ctx, "ann", ledger.TransactionInput{AccountID: c.card.ID, Amount: cad(-700),
+		Date: ledger.Date(c.day()), Description: "Lunch"}))
+	c.check(c.card.ID, -700, false)
+	if err := c.led.Delete(ctx, "ann", typed.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// posted: counted once
+	c.bank.RemovedTx("pay", "p-in")
+	c.bank.Added("pay", tx("in", "card", 50000, day, "PAYMENT THANK YOU"))
+	ok[connections.SyncResult](t)(c.sync("ann", c.conn.ID))
+	c.check(c.card.ID, 0, false)
+	if got := c.acct("ann", c.card.ID); got.Balance.Minor() != 0 || got.OpeningBalance.Minor() != -50000 {
+		t.Errorf("once posted: balance %d, opening %d", got.Balance.Minor(), got.OpeningBalance.Minor())
+	}
+}
+
+func TestADifferenceThePendingLinesDoNotExplainIsStillFlagged(t *testing.T) {
 	c := newCardFixture(t)
 	p := tx("p-in", "card", 50000, c.day(), "PAYMENT THANK YOU")
 	p.Pending = true
-	buy := tx("p-buy", "card", -1200, c.day(), "CAFE")
-	buy.Pending = true
-	c.bank.Added("pay", p, buy)
-	c.bank.SetBalance("pay", "card", bal(0))
-	c.syncs()
-	c.check(c.card.ID, -50000, false)
-
-	// a difference the payment does not explain is still flagged
+	c.bank.Added("pay", p)
 	c.bank.SetBalance("pay", "card", bal(-300))
 	c.syncs()
 	c.check(c.card.ID, -49700, true)

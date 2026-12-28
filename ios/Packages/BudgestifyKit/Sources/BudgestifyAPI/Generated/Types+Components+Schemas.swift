@@ -2511,7 +2511,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Account/openingBalance`.
             public var openingBalance: Components.Schemas.Money
             /// The balance today, in the Account's currency: the opening balance plus the live Transactions the reader
-            /// sees. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
+            /// sees, plus the pending lines the bank's own balance already counts. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
             /// everything is sold), as in the Net worth.
             ///
             ///
@@ -2534,7 +2534,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Account/bankBalanceAsOf`.
             public var bankBalanceAsOf: Foundation.Date?
-            /// The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+            /// The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
             /// agrees with the bank. A short one is only timing between the bank's balance and the posted lines.
             ///
             ///
@@ -2594,7 +2594,7 @@ extension Components {
             ///   - balanceIncomplete: True when `balance` is partial: a Position of the investment Account has no Price or exchange rate, or the
             ///   - bankBalance: What the bank reported at the last sync (ADR 0018), in the Account's sign (a card's debt is negative).
             ///   - bankBalanceAsOf: When the bank says `bankBalance` is from (the sync time when it does not say).
-            ///   - drift: The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+            ///   - drift: The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
             ///   - alignOpeningBalance: The opening balance the align action would set (the bank balance minus the live lines, leaving out
             ///   - historyLoading: True when the bank was still loading the Account's history at the last sync: `driftPersistent` is then
             ///   - driftPersistent: True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the

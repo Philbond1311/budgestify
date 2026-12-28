@@ -40,6 +40,12 @@ func (s *Service) netWorthOf(ctx context.Context, l store.Ledger, t tree, date s
 	for _, b := range bals {
 		bal[b.AccountID] = b
 	}
+	pending := map[string]money.Amount{}
+	if date == t.today {
+		if pending, err = ledger.CountedPending(ctx, l, ids(t.accounts), date, s.now()); err != nil {
+			return nw, err
+		}
+	}
 	var invIDs []string
 	for _, a := range t.accounts {
 		if a.Type == string(ledger.Investment) {
@@ -121,6 +127,12 @@ func (s *Service) netWorthOf(ctx context.Context, l store.Ledger, t tree, date s
 		own, err := money.New(bal[a.ID].Minor, a.Currency)
 		if err != nil {
 			return nw, err
+		}
+		if p, ok := pending[a.ID]; ok {
+			if own, err = own.Add(p); err != nil {
+				incomplete()
+				continue
+			}
 		}
 		liability := isLiabilityType(a.Type) && own.Minor() < 0
 		if liability {

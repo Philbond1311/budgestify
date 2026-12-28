@@ -71,7 +71,11 @@ Paying a card flagged a Drift, for three reasons:
   `PaymentDays` = 5 days away, unless the Connector says the line is something else than a move of money. A line worded alike
   still comes first.
 - **The bank counts a payment before posting it.** Contrary to what is said above, some banks' `current` includes pending
-  lines. A Drift equal to the Account's pending lines (all, those going one way, or one) is not flagged.
+  lines. When the Bank balance differs from the Account's lines by exactly its pending lines (all, those going one way, or
+  one; lines typed in the last 2 days aside), that amount is in the Account's balance and in today's Net worth, so there is
+  no Drift (`ledger.CountedPending`). It is derived at each read, never stored: once the line is posted it counts as any
+  other. The pending lines stay out of spending, budgets and past balances (0008). A bank whose balance leaves pending
+  lines out changes nothing.
 - **One side is posted days before the other.** When a card is one of the two Accounts, a Drift equal to a payment posted on
   the other Account only is not flagged for `PaymentDays`; nor is a typed Transfer leg the bank has not posted.
 

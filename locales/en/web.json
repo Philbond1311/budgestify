@@ -1171,7 +1171,7 @@
   "projection.overdue": "{count, plural, one {# overdue charge is not counted.} other {# overdue charges are not counted.}}",
   "projection.short": "{account}: {amount} expected on {date}",
   "tx.pending.title": "Pending",
-  "tx.pending.hint": "Announced by the bank, not posted yet: no figure counts them, and their amount may change.",
+  "tx.pending.hint": "Announced by the bank, not posted yet: their amount may change. They are not in your spending; an Account’s balance counts them only once the bank’s own balance does.",
   "tx.pending.badge": "Pending",
   "home.ltl.pendingShort": "Pending",
   "home.due.inDays": "{days, plural, =0 {today} =1 {tomorrow} other {in # days}}",

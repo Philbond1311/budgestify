@@ -38593,13 +38593,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Announced by the bank, not posted yet: no figure counts them, and their amount may change."
+            "value" : "Announced by the bank, not posted yet: their amount may change. They are not in your spending; an Account’s balance counts them only once the bank’s own balance does."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annoncées par la banque, pas encore comptabilisées : aucun chiffre ne les compte et leur montant peut changer."
+            "value" : "Annoncées par la banque, pas encore comptabilisées : leur montant peut changer. Elles ne sont pas dans tes dépenses ; le solde du compte ne les compte que si celui de la banque les compte déjà."
           }
         }
       }
@@ -38627,13 +38627,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your bank announced this movement but has not posted it yet. No figure counts it, and its amount may still change. Once posted, it becomes a Transaction you can categorise and share. If the bank says nothing more, it disappears after 10 days."
+            "value" : "Your bank announced this movement but has not posted it yet. Its amount may still change. It is not in your spending; the Account’s balance counts it only once the bank’s own balance does. Once posted, it becomes a Transaction you can categorise and share. If the bank says nothing more, it disappears after 10 days."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ta banque a annoncé ce mouvement, mais ne l’a pas encore comptabilisé. Aucun chiffre ne le compte et son montant peut encore changer. Une fois comptabilisé, il devient une transaction que tu peux classer et partager. Si la banque n’en dit plus rien, il disparaît après 10 jours."
+            "value" : "Ta banque a annoncé ce mouvement, mais ne l’a pas encore comptabilisé. Son montant peut encore changer. Il n’est pas dans tes dépenses ; le solde du compte ne le compte que si celui de la banque le compte déjà. Une fois comptabilisé, il devient une transaction que tu peux classer et partager. Si la banque n’en dit plus rien, il disparaît après 10 jours."
           }
         }
       }

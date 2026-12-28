@@ -1171,7 +1171,7 @@
   "projection.overdue": "{count, plural, one {# charge en retard n’est pas comptée.} other {# charges en retard ne sont pas comptées.}}",
   "projection.short": "{account} : {amount} prévus le {date}",
   "tx.pending.title": "En attente",
-  "tx.pending.hint": "Annoncées par la banque, pas encore comptabilisées : aucun chiffre ne les compte et leur montant peut changer.",
+  "tx.pending.hint": "Annoncées par la banque, pas encore comptabilisées : leur montant peut changer. Elles ne sont pas dans tes dépenses ; le solde du compte ne les compte que si celui de la banque les compte déjà.",
   "tx.pending.badge": "En attente",
   "home.ltl.pendingShort": "En attente",
   "home.due.inDays": "{days, plural, =0 {aujourd’hui} =1 {demain} other {dans # jours}}",

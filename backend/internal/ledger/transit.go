@@ -14,18 +14,14 @@ const PaymentDays = 5
 
 // inTransit reports whether a payment on its way explains why an Account's balance (ledger) differs from its Bank
 // balance (bank), so the Drift is only timing (ADR 0018). Either:
-//   - the bank already counts lines it still announces as pending: all of them, those going one way, or one;
 //   - a card payment is posted on the other Account only, and the bank already counts it here;
 //   - a leg of a Transfer typed by hand is not posted by the bank yet.
 //
-// The last two only hold for PaymentDays.
+// Both only hold for PaymentDays. (A payment the bank announces as pending is in the balance, see CountedPending.)
 func (s *Service) inTransit(ctx context.Context, sc scope, acc Account, ledger, bank money.Amount) (bool, error) {
 	gap, err := bank.Sub(ledger)
 	if err != nil || gap.Minor() == 0 {
 		return false, err
-	}
-	if ok, err := s.pendingExplains(ctx, sc, acc.ID, gap); ok || err != nil {
-		return ok, err
 	}
 	today := sc.clock.in(acc.HouseholdID)
 	day, err := time.Parse(time.DateOnly, today)
@@ -86,37 +82,106 @@ func (s *Service) inTransit(ctx context.Context, sc scope, acc Account, ledger, 
 	return false, nil
 }
 
-// pendingExplains: gap is what the Account's pending lines add up to, all of them, those going one way, or one alone.
-func (s *Service) pendingExplains(ctx context.Context, sc scope, accountID string, gap money.Amount) (bool, error) {
-	rows, err := sc.l.Pending(ctx, []string{accountID}, pendingSince(s.now()))
-	if err != nil {
-		return false, err
+// CountedPending is, for each Account on day (its today), what of its pending lines the Bank balance already counts: some
+// banks move the balance the moment a card is paid, days before they post the line. Known only from the figures: the Bank
+// balance differs from the Account's lines by exactly its pending lines, all of them, those going one way, or one alone;
+// lines typed by hand in the last days may be missing from it (see anchorCutoff). That amount belongs in the Account's
+// balance. Accounts with none are left out.
+func CountedPending(ctx context.Context, l store.Ledger, accountIDs []string, day string, now time.Time) (map[string]money.Amount, error) {
+	out := map[string]money.Amount{}
+	rows, err := l.Pending(ctx, accountIDs, pendingSince(now))
+	if err != nil || len(rows) == 0 {
+		return out, err
 	}
-	zero, err := money.New(0, gap.Currency().Code())
-	if err != nil {
-		return false, err
-	}
-	all, in, out := zero, zero, zero
+	pending := map[string][]money.Amount{}
+	var ids []string
 	for _, r := range rows {
 		amt, err := money.New(r.AmountMinor, r.Currency)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		if amt == gap {
-			return true, nil
+		if pending[r.AccountID] == nil {
+			ids = append(ids, r.AccountID)
 		}
-		way := &in
-		if amt.Minor() < 0 {
-			way = &out
+		pending[r.AccountID] = append(pending[r.AccountID], amt)
+	}
+	banks, err := l.LiveBankBalances(ctx, ids)
+	if err != nil || len(banks) == 0 {
+		return out, err
+	}
+	bals, err := l.AccountBalances(ctx, ids, day)
+	if err != nil {
+		return nil, err
+	}
+	full := map[string]store.BalanceRow{}
+	for _, b := range bals {
+		full[b.AccountID] = b
+	}
+	for _, b := range banks {
+		if !b.HistoryComplete || full[b.AccountID].Overflow {
+			continue
 		}
-		if *way, err = way.Add(amt); err != nil {
-			return false, err
+		all, ok, err := l.AccountLiveSum(ctx, b.AccountID, day)
+		if err != nil {
+			return nil, err
 		}
-		if all, err = all.Add(amt); err != nil {
-			return false, err
+		known, ok2, err := l.AccountAnchorSum(ctx, b.AccountID, day, anchorCutoff(b.AsOf))
+		if err != nil {
+			return nil, err
+		}
+		if !ok || !ok2 {
+			continue
+		}
+		var amts [4]money.Amount
+		for i, m := range []int64{b.CurrentMinor, full[b.AccountID].Minor, all, known} {
+			if amts[i], err = money.New(m, b.Currency); err != nil {
+				return nil, err
+			}
+		}
+		gap, err := amts[0].Sub(amts[1])
+		if err != nil {
+			continue
+		}
+		recent, err := amts[2].Sub(amts[3])
+		if err != nil {
+			continue
+		}
+		for _, g := range []func() (money.Amount, error){
+			func() (money.Amount, error) { return gap, nil },
+			func() (money.Amount, error) { return gap.Add(recent) },
+		} {
+			if want, err := g(); err == nil && want.Minor() != 0 && addsUp(pending[b.AccountID], want) {
+				out[b.AccountID] = want
+				break
+			}
 		}
 	}
-	return gap == all || gap == in || gap == out, nil
+	return out, nil
+}
+
+// addsUp: want is the sum of all the amounts, of those going one way, or one of them.
+func addsUp(amts []money.Amount, want money.Amount) bool {
+	zero, err := money.New(0, want.Currency().Code())
+	if err != nil {
+		return false
+	}
+	all, in, out := zero, zero, zero
+	for _, a := range amts {
+		if a == want {
+			return true
+		}
+		way := &in
+		if a.Minor() < 0 {
+			way = &out
+		}
+		if *way, err = way.Add(a); err != nil {
+			return false
+		}
+		if all, err = all.Add(a); err != nil {
+			return false
+		}
+	}
+	return want == all || want == in || want == out
 }
 
 // typedLeg: t is a live leg of a Transfer, typed by hand, that no bank line was matched to yet (said is the description

@@ -145,7 +145,8 @@ the undecided account waits. A first mapping still has to be complete.
 Pending lines are kept apart (`pending_lines`, migration 044), updated by each sync with what the bank announces, posts and
 removes, and dropped after 10 days. They are not Transactions: no History, edit, match nor balance, and no figure counts
 them, since their amount may change when posted. They show at the top of the lists, with the category a rule would give, and
-their total beside Left to live. Visibility is the Account's.
+their total beside Left to live. Visibility is the Account's. (Since 2026-12-28 an Account's balance counts those the Bank
+balance already counts: 0018, card payments.)
 
 ## Addendum (2026-12-23)
 See 0021: a joint bank account another Member already feeds is ignored.
