@@ -1390,7 +1390,7 @@ export interface paths {
         /**
          * Purchases a bank announced and has not posted yet, newest first
          * @description Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-         *     Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+         *     Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
          */
         get: operations["listPending"];
         put?: never;
@@ -3812,7 +3812,7 @@ export interface components {
             openingBalance: components["schemas"]["Money"];
             /**
              * @description The balance today, in the Account's currency: the opening balance plus the live Transactions the reader
-             *     sees. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
+             *     sees, plus the pending lines the bank's own balance already counts. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
              *     everything is sold), as in the Net worth.
              */
             balance: components["schemas"]["Money"];
@@ -3833,7 +3833,7 @@ export interface components {
              */
             bankBalanceAsOf?: string;
             /**
-             * @description The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+             * @description The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
              *     agrees with the bank. A short one is only timing between the bank's balance and the posted lines.
              */
             drift?: components["schemas"]["Money"];
@@ -3850,7 +3850,9 @@ export interface components {
             historyLoading?: boolean;
             /**
              * @description True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
-             *     UI flags it and offers the align action. Never true for a loan. Present with `bankBalance`.
+             *     UI flags it and offers the align action. Never true for a loan, nor while a payment not posted on both sides
+             *     yet explains the difference (`alignOpeningBalance` is then the current opening balance). Present with
+             *     `bankBalance`.
              */
             driftPersistent?: boolean;
             hidden: boolean;

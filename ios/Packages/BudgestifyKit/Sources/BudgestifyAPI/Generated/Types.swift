@@ -696,7 +696,7 @@ public protocol APIProtocol: Sendable {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.
@@ -2960,7 +2960,7 @@ extension APIProtocol {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.

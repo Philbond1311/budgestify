@@ -35,8 +35,9 @@ type ImportedBalance struct {
 }
 
 // BankInfo is what the bank says about an Account, for a reader who may manage it. Drift is the Account's
-// balance (every live line) minus the Bank balance; Persistent: see DriftFlagAfter (never for a loan, whose
-// balance does not follow its lines). AlignOpening is the opening balance the align action would set.
+// balance (every live line, and the pending ones the bank counts) minus the Bank balance; Persistent: see DriftFlagAfter (never for a loan, whose
+// balance does not follow its lines, nor while a payment on its way explains it, see inTransit). AlignOpening is the
+// opening balance the align action would set.
 type BankInfo struct {
 	Balance      money.Amount
 	AsOf         time.Time
@@ -147,7 +148,11 @@ func (s *Service) recordDrift(ctx context.Context, sc scope, acc store.AccountRo
 	if err != nil || !ok { // a sum out of range says nothing about the Drift
 		return err
 	}
-	if acc.OpeningBalanceMinor+sum == bank {
+	counted, err := CountedPending(ctx, sc.l, []string{acc.ID}, sc.clock.in(acc.HouseholdID), s.now())
+	if err != nil {
+		return err
+	}
+	if acc.OpeningBalanceMinor+sum+counted[acc.ID].Minor() == bank {
 		return sc.l.SetDrift(ctx, acc.ID, 0, 0)
 	}
 	if since == 0 {
@@ -202,7 +207,8 @@ func (s *Service) anchor(ctx context.Context, sc scope, acc store.AccountRow, ba
 // AccountAnchorSum), recorded in the History under the actor. It is for the Account's User or a Household admin
 // (ErrForbidden for another Member, ErrNotFound when not visible), for an Account with exactly one live mapping
 // and a reported balance (ErrConflict otherwise, a shared Account included) that is not an investment Account
-// (ErrInvalid). Idempotent: with the opening balance already right nothing is written.
+// (ErrInvalid). Idempotent: with the opening balance already right nothing is written, nor while a payment on its way
+// explains the Drift (inTransit).
 func (s *Service) AlignBalance(ctx context.Context, actor, id string) error {
 	return s.write(ctx, actor, func(sc scope) error {
 		acc, err := manageAccount(ctx, sc, id)
@@ -226,6 +232,37 @@ func (s *Service) AlignBalance(ctx context.Context, actor, id string) error {
 		if err != nil {
 			return err
 		}
+		today := sc.clock.in(acc.HouseholdID)
+		counted, err := CountedPending(ctx, sc.l, []string{acc.ID}, today, s.now())
+		if err != nil {
+			return err
+		}
+		if p, ok := counted[acc.ID]; ok { // its line will bring it: not part of the opening balance
+			if cur, err = cur.Sub(p); err != nil {
+				return invalid("balance out of range")
+			}
+		}
+		sum, ok, err := sc.l.AccountLiveSum(ctx, acc.ID, today)
+		if err != nil {
+			return err
+		}
+		if ok {
+			live, err := money.New(acc.OpeningBalanceMinor, acc.Currency)
+			if err != nil {
+				return err
+			}
+			lines, err := money.New(sum, acc.Currency)
+			if err != nil {
+				return err
+			}
+			if live, err = live.Add(lines); err != nil {
+				return invalid("balance out of range")
+			}
+			// baking the payment into the opening balance would make a Drift the day its line comes
+			if waiting, err := s.inTransit(ctx, sc, accountOf(acc), live, cur); err != nil || waiting {
+				return err
+			}
+		}
 		now := s.now().Unix()
 		if acc, err = s.anchor(ctx, sc, acc, cur, bb.AsOf, now, SourceAlign); err != nil {
 			return err
@@ -236,7 +273,7 @@ func (s *Service) AlignBalance(ctx context.Context, actor, id string) error {
 
 // bankInfos fills a.Bank for the Accounts the actor may manage and that have a live Bank balance. Drift is computed
 // on every live line (not the reader's Balance), as applyBalances does.
-func (s *Service) bankInfos(ctx context.Context, sc scope, out []Account) error {
+func (s *Service) bankInfos(ctx context.Context, sc scope, out []Account, pending map[string]money.Amount) error {
 	var ids []string
 	idx := map[string]int{}
 	for i, a := range out {
@@ -279,7 +316,13 @@ func (s *Service) bankInfos(ctx context.Context, sc scope, out []Account) error 
 		if err != nil || full[r.AccountID].Overflow {
 			continue
 		}
-		drift, err := ledgerBal.Sub(bank)
+		posted := bank // the Bank balance without the pending lines it counts
+		if p, ok := pending[r.AccountID]; ok {
+			if posted, err = bank.Sub(p); err != nil {
+				continue
+			}
+		}
+		drift, err := ledgerBal.Sub(posted)
 		if err != nil {
 			continue
 		}
@@ -291,12 +334,21 @@ func (s *Service) bankInfos(ctx context.Context, sc scope, out []Account) error 
 			continue
 		}
 		sumAmt, _ := money.New(sum, r.Currency)
-		opening, err := bank.Sub(sumAmt)
+		opening, err := posted.Sub(sumAmt)
 		if err != nil {
 			continue
 		}
+		waiting := false
+		if r.HistoryComplete && a.Type != Loan {
+			if waiting, err = s.inTransit(ctx, sc, *a, ledgerBal, posted); err != nil {
+				return err
+			}
+			if waiting {
+				opening = a.OpeningBalance
+			}
+		}
 		a.Bank = &BankInfo{Balance: bank, AsOf: time.Unix(r.AsOf, 0).UTC(), Drift: drift, AlignOpening: opening, HistoryLoading: !r.HistoryComplete,
-			Persistent: r.HistoryComplete && drift.Minor() != 0 && a.Type != Loan && r.DriftSyncs >= DriftSyncsThreshold && r.DriftSince > 0 &&
+			Persistent: r.HistoryComplete && drift.Minor() != 0 && !waiting && a.Type != Loan && r.DriftSyncs >= DriftSyncsThreshold && r.DriftSince > 0 &&
 				time.Duration(now-r.DriftSince)*time.Second >= DriftFlagAfter}
 	}
 	return nil
