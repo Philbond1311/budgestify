@@ -161,21 +161,16 @@ struct TransactionView: View {
     @ViewBuilder private func extras(_ transaction: API.Transaction) -> some View {
         let tags = transaction.tags.map { "#\($0)" }.joined(separator: " ")
         Section {
-            // the server changes neither on a Transfer
-            if transaction.transferId == nil {
-                Button {
-                    sheet = .tags
-                } label: {
-                    FieldRow(title: .detailTags, value: tags, hasChevron: false, placeholder: .actionAdd)
-                }
-                Button {
-                    sheet = .note
-                } label: {
-                    FieldRow(title: .detailNote, value: transaction.note, hasChevron: false, placeholder: .actionAdd)
-                }
-            } else {
-                if !tags.isEmpty { FieldRow(title: .detailTags, value: tags, hasChevron: false) }
-                if !transaction.note.isEmpty { FieldRow(title: .detailNote, value: transaction.note, hasChevron: false) }
+            // all that changes on a Transfer, and on this leg only
+            Button {
+                sheet = .tags
+            } label: {
+                FieldRow(title: .detailTags, value: tags, hasChevron: false, placeholder: .actionAdd)
+            }
+            Button {
+                sheet = .note
+            } label: {
+                FieldRow(title: .detailNote, value: transaction.note, hasChevron: false, placeholder: .actionAdd)
             }
         }
         .foregroundStyle(.primary)

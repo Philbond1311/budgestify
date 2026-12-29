@@ -1,3 +1,4 @@
+import AuthenticationServices
 import BudgestifyAPI
 import BudgestifyCore
 import SwiftUI
@@ -326,10 +327,11 @@ private struct LinkSheet: View {
     }
 }
 
-/// The banks that feed the Accounts. Signing in to a bank happens on the server's page.
+/// The banks that feed the Accounts. Signing in to a bank happens on Plaid's page, in the system's login browser (ADR 0008).
 struct BanksView: View {
     @Environment(Connection.self) private var connection
     @Environment(Directory.self) private var directory
+    @Environment(\.webAuthenticationSession) private var loginBrowser
     @State private var loader = Loader<[API.BankConnection]>()
     @State private var submitter = Submitter()
     @State private var page: Page?
@@ -371,7 +373,7 @@ struct BanksView: View {
 
     private var connect: some View {
         Button {
-            open()
+            signIn()
         } label: {
             Text(.bankConnect).mainAction()
         }.buttonStyle(.main)
@@ -380,6 +382,49 @@ struct BanksView: View {
     private func open(_ id: String? = nil) {
         let list = connection.server.url.appending(path: "settings/connections")
         page = Page(url: id.map { list.appending(path: $0) } ?? list)
+    }
+
+    /// Links a new bank, or signs in to one again, on Plaid's own page.
+    private func signIn(to id: String? = nil) {
+        Task {
+            var opensWeb = false
+            var linked: API.BankConnection?
+            await submitter.run {
+                let link: API.HostedLink
+                do {
+                    link = try await Failure.unwrapping { try await connection.client.startHostedLink(body: .json(.init(connectionId: id))).created.body.json }
+                } catch let error as Failure {
+                    // a server older than the app has its web page only
+                    guard case .refused(let refusal) = error, refusal.code == "not_found" else { throw error }
+                    opensWeb = true
+                    return
+                }
+                guard link.connector == .plaid, let url = URL(string: link.url) else {
+                    opensWeb = true
+                    return
+                }
+                do {
+                    _ = try await loginBrowser.authenticate(using: url, callback: .customScheme(OIDCLogin.callbackScheme), additionalHeaderFields: [:])
+                } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+                    // closed by hand, maybe on the last page: the server knows
+                }
+                linked = try await outcome(of: link.id)
+                if let linked, id != nil { _ = try? await connection.client.syncConnection(path: .init(connectionId: linked.id)).ok }
+            }
+            if opensWeb { return open(id) }
+            connection.changed()
+            if let linked, id == nil || linked.attention == .toMap { mapped = Mapped(bank: linked) }
+        }
+    }
+
+    /// The bank it linked, or nil when its User gave up. Plaid may need a moment to know.
+    private func outcome(of link: String) async throws -> API.BankConnection? {
+        for attempt in 0..<4 {
+            if attempt > 0 { try await Task.sleep(for: .seconds(1)) }
+            let found = try await connection.client.finishHostedLink(path: .init(linkId: link)).ok.body.json
+            if found.finished { return found.connection }
+        }
+        return nil
     }
 
     /// Asks every bank for its last lines, then reads the list again.
@@ -416,7 +461,7 @@ struct BanksView: View {
         }
         if bank.attention == .loginRequired || bank.status == .loginRequired {
             Button {
-                open(bank.id)
+                signIn(to: bank.id)
             } label: {
                 Text(.bankReconnect).mainAction()
             }.buttonStyle(.main)
