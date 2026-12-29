@@ -12635,8 +12635,8 @@ public enum Operations {
     ///
     /// Omitted `shared` and `householdId` keep their current values. Only the line's owner (its User, or the
     /// User of the personal Account it is on) may change `shared`, `householdId` or `accountId` (403
-    /// `forbidden` for other Members). Transfer legs cannot be edited (409 `conflict`); delete the Transfer and
-    /// record it again.
+    /// `forbidden` for other Members). Of a Transfer leg only `note` and `tags` change, on that leg alone (409 `conflict`
+    /// for anything else): delete the Transfer and record it again.
     ///
     ///
     /// - Remark: HTTP `PUT /transactions/{transactionId}`.
@@ -24489,6 +24489,305 @@ public enum Operations {
             /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
             ///
             /// - Remark: Generated from `#/paths//connections/link-token/post(createLinkToken)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Start a link flow on the provider's own page (native apps)
+    ///
+    /// For an app that cannot run Plaid Link's script (ADR 0008): open `url` in the system's login browser, which comes back on
+    /// `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
+    /// links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
+    /// minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
+    /// past 20 connections.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)`.
+    public enum StartHostedLink {
+        public static let id: Swift.String = "startHostedLink"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/connections/hosted-link/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartHostedLink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartHostedLink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartHostedLink.Input.Headers
+            /// - Remark: Generated from `#/paths/connections/hosted-link/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/connections/hosted-link/POST/requestBody/content/application\/json`.
+                case json(Components.Schemas.HostedLinkRequest)
+            }
+            public var body: Operations.StartHostedLink.Input.Body?
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.StartHostedLink.Input.Headers = .init(),
+                body: Operations.StartHostedLink.Input.Body? = nil
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Created: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/connections/hosted-link/POST/responses/201/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/connections/hosted-link/POST/responses/201/content/application\/json`.
+                    case json(Components.Schemas.HostedLink)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.HostedLink {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartHostedLink.Output.Created.Body
+                /// Creates a new `Created`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartHostedLink.Output.Created.Body) {
+                    self.body = body
+                }
+            }
+            /// The page to open.
+            ///
+            /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)/responses/201`.
+            ///
+            /// HTTP response code: `201 created`.
+            case created(Operations.StartHostedLink.Output.Created)
+            /// The associated value of the enum case if `self` is `.created`.
+            ///
+            /// - Throws: An error if `self` is not `.created`.
+            /// - SeeAlso: `.created`.
+            public var created: Operations.StartHostedLink.Output.Created {
+                get throws {
+                    switch self {
+                    case let .created(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "created",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Read the outcome of a link flow started with startHostedLink
+    ///
+    /// Stores the Bank connection the flow made, as `createConnection` does and with its errors; map its accounts next. For
+    /// a `connectionId`, sync it next. Asking again gives the same answer, for six hours (404 after that). `finished` false:
+    /// the provider has not seen the end of it, ask again. Finished without a `connection`: the User gave up.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link/{linkId}/finish`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)`.
+    public enum FinishHostedLink {
+        public static let id: Swift.String = "finishHostedLink"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/connections/hosted-link/{linkId}/finish/POST/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/connections/hosted-link/{linkId}/finish/POST/path/linkId`.
+                public var linkId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - linkId:
+                public init(linkId: Swift.String) {
+                    self.linkId = linkId
+                }
+            }
+            public var path: Operations.FinishHostedLink.Input.Path
+            /// - Remark: Generated from `#/paths/connections/hosted-link/{linkId}/finish/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishHostedLink.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.FinishHostedLink.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.FinishHostedLink.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.FinishHostedLink.Input.Path,
+                headers: Operations.FinishHostedLink.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/connections/hosted-link/{linkId}/finish/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/connections/hosted-link/{linkId}/finish/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.HostedLinkOutcome)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.HostedLinkOutcome {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.FinishHostedLink.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.FinishHostedLink.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Where the flow stands.
+            ///
+            /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.FinishHostedLink.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.FinishHostedLink.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)/responses/default`.
             ///
             /// HTTP response code: `default`.
             case `default`(statusCode: Swift.Int, Components.Responses._Error)

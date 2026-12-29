@@ -295,8 +295,9 @@ struct RuleForm: View {
         let input = API.CategorisationRuleInput(
             householdId: householdID, name: typed.isEmpty ? fallbackName ?? account ?? directory.category(conditions.fromCategoryID)?.name ?? directory.category(categoryID)?.name ?? "" : typed, contains: conditions.text,
             startsWith: conditions.start, merchantKey: conditions.merchantKey, accountId: conditions.accountID,
-            fromCategoryId: conditions.fromCategoryID, sign: conditions.sign, amountMin: conditions.least,
-            amountMax: conditions.most, categoryId: categoryID, shareWithHouseholdId: draft.shareWith, chargeId: draft.shareWith == nil ? draft.chargeID : nil)
+            sign: conditions.sign, amountMin: conditions.least,
+            amountMax: conditions.most, categoryId: categoryID, shareWithHouseholdId: draft.shareWith, fromCategoryId: conditions.fromCategoryID,
+            chargeId: draft.shareWith == nil ? draft.chargeID : nil)
         _ = try await connection.write { [rule] client in
             if let rule {
                 _ = try await client.updateCategorisationRule(path: .init(ruleId: rule.id), body: .json(input)).ok

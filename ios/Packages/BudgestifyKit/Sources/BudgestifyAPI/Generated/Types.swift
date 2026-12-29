@@ -704,8 +704,8 @@ public protocol APIProtocol: Sendable {
     ///
     /// Omitted `shared` and `householdId` keep their current values. Only the line's owner (its User, or the
     /// User of the personal Account it is on) may change `shared`, `householdId` or `accountId` (403
-    /// `forbidden` for other Members). Transfer legs cannot be edited (409 `conflict`); delete the Transfer and
-    /// record it again.
+    /// `forbidden` for other Members). Of a Transfer leg only `note` and `tags` change, on that leg alone (409 `conflict`
+    /// for anything else): delete the Transfer and record it again.
     ///
     ///
     /// - Remark: HTTP `PUT /transactions/{transactionId}`.
@@ -1426,6 +1426,28 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /connections/link-token`.
     /// - Remark: Generated from `#/paths//connections/link-token/post(createLinkToken)`.
     func createLinkToken(_ input: Operations.CreateLinkToken.Input) async throws -> Operations.CreateLinkToken.Output
+    /// Start a link flow on the provider's own page (native apps)
+    ///
+    /// For an app that cannot run Plaid Link's script (ADR 0008): open `url` in the system's login browser, which comes back on
+    /// `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
+    /// links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
+    /// minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
+    /// past 20 connections.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)`.
+    func startHostedLink(_ input: Operations.StartHostedLink.Input) async throws -> Operations.StartHostedLink.Output
+    /// Read the outcome of a link flow started with startHostedLink
+    ///
+    /// Stores the Bank connection the flow made, as `createConnection` does and with its errors; map its accounts next. For
+    /// a `connectionId`, sync it next. Asking again gives the same answer, for six hours (404 after that). `finished` false:
+    /// the provider has not seen the end of it, ask again. Finished without a `connection`: the User gave up.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link/{linkId}/finish`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)`.
+    func finishHostedLink(_ input: Operations.FinishHostedLink.Input) async throws -> Operations.FinishHostedLink.Output
     /// One of the current User's Bank connections
     ///
     /// - Remark: HTTP `GET /connections/{connectionId}`.
@@ -3003,8 +3025,8 @@ extension APIProtocol {
     ///
     /// Omitted `shared` and `householdId` keep their current values. Only the line's owner (its User, or the
     /// User of the personal Account it is on) may change `shared`, `householdId` or `accountId` (403
-    /// `forbidden` for other Members). Transfer legs cannot be edited (409 `conflict`); delete the Transfer and
-    /// record it again.
+    /// `forbidden` for other Members). Of a Transfer leg only `note` and `tags` change, on that leg alone (409 `conflict`
+    /// for anything else): delete the Transfer and record it again.
     ///
     ///
     /// - Remark: HTTP `PUT /transactions/{transactionId}`.
@@ -4326,6 +4348,44 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//connections/link-token/post(createLinkToken)`.
     public func createLinkToken(headers: Operations.CreateLinkToken.Input.Headers = .init()) async throws -> Operations.CreateLinkToken.Output {
         try await createLinkToken(Operations.CreateLinkToken.Input(headers: headers))
+    }
+    /// Start a link flow on the provider's own page (native apps)
+    ///
+    /// For an app that cannot run Plaid Link's script (ADR 0008): open `url` in the system's login browser, which comes back on
+    /// `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
+    /// links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
+    /// minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
+    /// past 20 connections.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)`.
+    public func startHostedLink(
+        headers: Operations.StartHostedLink.Input.Headers = .init(),
+        body: Operations.StartHostedLink.Input.Body? = nil
+    ) async throws -> Operations.StartHostedLink.Output {
+        try await startHostedLink(Operations.StartHostedLink.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Read the outcome of a link flow started with startHostedLink
+    ///
+    /// Stores the Bank connection the flow made, as `createConnection` does and with its errors; map its accounts next. For
+    /// a `connectionId`, sync it next. Asking again gives the same answer, for six hours (404 after that). `finished` false:
+    /// the provider has not seen the end of it, ask again. Finished without a `connection`: the User gave up.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link/{linkId}/finish`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)`.
+    public func finishHostedLink(
+        path: Operations.FinishHostedLink.Input.Path,
+        headers: Operations.FinishHostedLink.Input.Headers = .init()
+    ) async throws -> Operations.FinishHostedLink.Output {
+        try await finishHostedLink(Operations.FinishHostedLink.Input(
+            path: path,
+            headers: headers
+        ))
     }
     /// One of the current User's Bank connections
     ///
