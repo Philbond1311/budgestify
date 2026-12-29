@@ -29,6 +29,7 @@ type User struct {
 	DisabledAt   int64 // 0: can log in
 	// Currency and Timezone are the personal tree's; "" for the default (see ledger.PersonalDefaults).
 	Currency, Timezone string
+	TwoFactor          bool // on: a password login needs a code
 }
 
 // NewUser is what CreateUser needs. ID and timestamps are set by the caller.
@@ -56,14 +57,16 @@ func LoginKey(login string) string { return strings.ToLower(login) }
 
 const (
 	userCols = `id, login, display_name, COALESCE(password_hash, ''), locale, is_admin, created_at, updated_at, COALESCE(disabled_at, 0),
-		COALESCE(currency, ''), COALESCE(timezone, '')`
+		COALESCE(currency, ''), COALESCE(timezone, ''),
+		EXISTS (SELECT 1 FROM two_factors f WHERE f.user_id = users.id AND f.confirmed_at IS NOT NULL)`
 	userColsU = `u.id, u.login, u.display_name, COALESCE(u.password_hash, ''), u.locale, u.is_admin, u.created_at, u.updated_at, COALESCE(u.disabled_at, 0),
-		COALESCE(u.currency, ''), COALESCE(u.timezone, '')`
+		COALESCE(u.currency, ''), COALESCE(u.timezone, ''),
+		EXISTS (SELECT 1 FROM two_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL)`
 )
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Login, &u.DisplayName, &u.PasswordHash, &u.Locale, &u.IsAdmin, &u.CreatedAt, &u.UpdatedAt, &u.DisabledAt, &u.Currency, &u.Timezone)
+	err := row.Scan(&u.ID, &u.Login, &u.DisplayName, &u.PasswordHash, &u.Locale, &u.IsAdmin, &u.CreatedAt, &u.UpdatedAt, &u.DisabledAt, &u.Currency, &u.Timezone, &u.TwoFactor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, ErrNotFound
 	}
@@ -316,7 +319,7 @@ func (s *Store) SessionUser(ctx context.Context, tokenHash string) (Session, Use
 		userColsU+` FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.disabled_at IS NULL`, tokenHash)
 	var u User
 	err := row.Scan(&sess.TokenHash, &sess.UserID, &sess.CreatedAt, &sess.LastSeenAt, &sess.ExpiresAt, &sess.DeviceName,
-		&u.ID, &u.Login, &u.DisplayName, &u.PasswordHash, &u.Locale, &u.IsAdmin, &u.CreatedAt, &u.UpdatedAt, &u.DisabledAt, &u.Currency, &u.Timezone)
+		&u.ID, &u.Login, &u.DisplayName, &u.PasswordHash, &u.Locale, &u.IsAdmin, &u.CreatedAt, &u.UpdatedAt, &u.DisabledAt, &u.Currency, &u.Timezone, &u.TwoFactor)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

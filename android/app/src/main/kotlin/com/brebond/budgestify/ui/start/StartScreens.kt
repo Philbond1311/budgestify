@@ -73,6 +73,7 @@ import com.brebond.budgestify.MainActivity
 import com.brebond.budgestify.R
 import com.brebond.budgestify.api.models.AuthProviders
 import com.brebond.budgestify.app.graph
+import com.brebond.budgestify.session.ApiException
 import com.brebond.budgestify.session.Invitation
 import com.brebond.budgestify.session.ServerInfo
 import com.brebond.budgestify.session.Session
@@ -292,7 +293,21 @@ private fun LoginScreen(session: Session.SignedOut, answer: MainActivity.LoginAn
     val providers = providers(session.serverUrl)
     var login by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    val submit = { if (login.isNotBlank() && password.isNotEmpty()) attempt { sessions.login(login.trim(), password) } }
+    // Asked once the password was right, for a User with Two-factor.
+    var codeAsked by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    val ready = login.isNotBlank() && password.isNotEmpty() && (!codeAsked || code.isNotBlank())
+    val submit = {
+        if (ready) attempt {
+            try {
+                sessions.login(login.trim(), password, code.trim().takeIf { codeAsked })
+            } catch (e: ApiException) {
+                code = ""
+                if (e.code == "code_required") codeAsked = true
+                throw e
+            }
+        }
+    }
 
     LaunchedEffect(answer) {
         if (answer == null) return@LaunchedEffect
@@ -303,7 +318,7 @@ private fun LoginScreen(session: Session.SignedOut, answer: MainActivity.LoginAn
     val typing = WindowInsets.isImeVisible
     val signIn = @Composable {
         Problem(attempt.problem)
-        if (providers?.password != false) MainButton(text(R.string.auth_login_submit), submit, enabled = !attempt.busy && login.isNotBlank() && password.isNotEmpty())
+        if (providers?.password != false) MainButton(text(R.string.auth_login_submit), submit, enabled = !attempt.busy && ready)
     }
     StartPage(actions = {
         if (typing) return@StartPage signIn()
@@ -318,9 +333,13 @@ private fun LoginScreen(session: Session.SignedOut, answer: MainActivity.LoginAn
         Spacer(Modifier.height(24.dp))
         if (session.expired) Problem(R.string.error_unauthorized)
         if (providers?.password != false) {
-            Field(text(R.string.auth_field_login), login, { login = it }, ContentType.Username)
+            Field(text(R.string.auth_field_login), login, { login = it; codeAsked = false }, ContentType.Username)
             Spacer(Modifier.height(8.dp))
-            Field(text(R.string.auth_field_password), password, { password = it }, ContentType.Password, secret = true, last = true, onDone = submit)
+            Field(text(R.string.auth_field_password), password, { password = it }, ContentType.Password, secret = true, last = !codeAsked, onDone = submit)
+            if (codeAsked) {
+                Spacer(Modifier.height(8.dp))
+                Field(text(R.string.auth_field_code), code, { code = it }, ContentType.SmsOtpCode, last = true, hint = text(R.string.auth_field_codeHint), onDone = submit)
+            }
         }
         Spacer(Modifier.height(16.dp))
         if (!typing) signIn()

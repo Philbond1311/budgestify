@@ -58,6 +58,9 @@ export interface paths {
          *     password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
          *     past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
          *     passwords are being checked at once.
+         *     With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+         *     it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+         *     the login wherever they receive alerts.
          */
         post: operations["login"];
         delete?: never;
@@ -304,6 +307,70 @@ export interface paths {
          */
         put: operations["changePassword"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current User's Two-factor */
+        get: operations["getTwoFactor"];
+        put?: never;
+        /**
+         * Start turning Two-factor on
+         * @description Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+         *     the password does (same errors). 409 `conflict` when Two-factor is already on.
+         */
+        post: operations["startTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Two-factor on with a first code
+         * @description Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+         *     many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+         */
+        post: operations["confirmTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Two-factor off
+         * @description Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+         *     when Two-factor is off.
+         */
+        post: operations["disableTwoFactor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3496,6 +3563,24 @@ export interface components {
             /** @description The device of an App session; absent for a browser. */
             deviceName?: string;
         };
+        TwoFactor: {
+            enabled: boolean;
+            /**
+             * @description This server asks it of every User who has a password. Until they turn it on, every call but those of their
+             *     security settings answers 403 `two_factor_required`.
+             */
+            required: boolean;
+            recoveryCodesLeft: number;
+        };
+        TwoFactorSecret: {
+            /** @description To type in an authenticator app (base32). */
+            secret: string;
+            /** @description The same as an otpauth address, to show as a QR code. */
+            uri: string;
+        };
+        RecoveryCodes: {
+            codes: string[];
+        };
         LinkedIdentity: {
             id: string;
             /** @description What the provider calls it (username, else email or name); absent until it logs in again if it was linked before this field. */
@@ -3528,10 +3613,14 @@ export interface components {
         LoginRequest: {
             login: string;
             password: string;
+            /** @description The authenticator app's code, or a Recovery code; needed when the User has Two-factor. */
+            code?: string;
         };
         AppLoginRequest: {
             login: string;
             password: string;
+            /** @description The authenticator app's code, or a Recovery code; needed when the User has Two-factor. */
+            code?: string;
             deviceName: components["schemas"]["DeviceName"];
         };
         AppRegisterRequest: {
@@ -5523,6 +5612,107 @@ export interface operations {
         };
         responses: {
             /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactor"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currentPassword?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What the authenticator app needs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorSecret"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor is on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currentPassword?: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor is off. */
             204: {
                 headers: {
                     [name: string]: unknown;

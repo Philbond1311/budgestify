@@ -1143,6 +1143,81 @@ extension Components {
                 case deviceName
             }
         }
+        /// - Remark: Generated from `#/components/schemas/TwoFactor`.
+        public struct TwoFactor: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/enabled`.
+            public var enabled: Swift.Bool
+            /// This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            /// security settings answers 403 `two_factor_required`.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/required`.
+            public var required: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/recoveryCodesLeft`.
+            public var recoveryCodesLeft: Swift.Int
+            /// Creates a new `TwoFactor`.
+            ///
+            /// - Parameters:
+            ///   - enabled:
+            ///   - required: This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            ///   - recoveryCodesLeft:
+            public init(
+                enabled: Swift.Bool,
+                required: Swift.Bool,
+                recoveryCodesLeft: Swift.Int
+            ) {
+                self.enabled = enabled
+                self.required = required
+                self.recoveryCodesLeft = recoveryCodesLeft
+            }
+            public enum CodingKeys: String, CodingKey {
+                case enabled
+                case required
+                case recoveryCodesLeft
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TwoFactorSecret`.
+        public struct TwoFactorSecret: Codable, Hashable, Sendable {
+            /// To type in an authenticator app (base32).
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactorSecret/secret`.
+            public var secret: Swift.String
+            /// The same as an otpauth address, to show as a QR code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactorSecret/uri`.
+            public var uri: Swift.String
+            /// Creates a new `TwoFactorSecret`.
+            ///
+            /// - Parameters:
+            ///   - secret: To type in an authenticator app (base32).
+            ///   - uri: The same as an otpauth address, to show as a QR code.
+            public init(
+                secret: Swift.String,
+                uri: Swift.String
+            ) {
+                self.secret = secret
+                self.uri = uri
+            }
+            public enum CodingKeys: String, CodingKey {
+                case secret
+                case uri
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RecoveryCodes`.
+        public struct RecoveryCodes: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RecoveryCodes/codes`.
+            public var codes: [Swift.String]
+            /// Creates a new `RecoveryCodes`.
+            ///
+            /// - Parameters:
+            ///   - codes:
+            public init(codes: [Swift.String]) {
+                self.codes = codes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case codes
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LinkedIdentity`.
         public struct LinkedIdentity: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/LinkedIdentity/id`.
@@ -1284,21 +1359,29 @@ extension Components {
             public var login: Swift.String
             /// - Remark: Generated from `#/components/schemas/LoginRequest/password`.
             public var password: Swift.String
+            /// The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LoginRequest/code`.
+            public var code: Swift.String?
             /// Creates a new `LoginRequest`.
             ///
             /// - Parameters:
             ///   - login:
             ///   - password:
+            ///   - code: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
             public init(
                 login: Swift.String,
-                password: Swift.String
+                password: Swift.String,
+                code: Swift.String? = nil
             ) {
                 self.login = login
                 self.password = password
+                self.code = code
             }
             public enum CodingKeys: String, CodingKey {
                 case login
                 case password
+                case code
             }
         }
         /// - Remark: Generated from `#/components/schemas/AppLoginRequest`.
@@ -1307,6 +1390,10 @@ extension Components {
             public var login: Swift.String
             /// - Remark: Generated from `#/components/schemas/AppLoginRequest/password`.
             public var password: Swift.String
+            /// The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AppLoginRequest/code`.
+            public var code: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AppLoginRequest/deviceName`.
             public var deviceName: Components.Schemas.DeviceName
             /// Creates a new `AppLoginRequest`.
@@ -1314,19 +1401,23 @@ extension Components {
             /// - Parameters:
             ///   - login:
             ///   - password:
+            ///   - code: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
             ///   - deviceName:
             public init(
                 login: Swift.String,
                 password: Swift.String,
+                code: Swift.String? = nil,
                 deviceName: Components.Schemas.DeviceName
             ) {
                 self.login = login
                 self.password = password
+                self.code = code
                 self.deviceName = deviceName
             }
             public enum CodingKeys: String, CodingKey {
                 case login
                 case password
+                case code
                 case deviceName
             }
         }

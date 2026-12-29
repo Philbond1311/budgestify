@@ -3061,6 +3061,40 @@
         }
       }
     },
+    "auth.field.code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code from your authenticator app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code de ton application d’authentification"
+          }
+        }
+      }
+    },
+    "auth.field.codeHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone lost? Type one of your recovery codes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléphone perdu ? Tape un de tes codes de secours."
+          }
+        }
+      }
+    },
     "auth.field.displayName" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13379,6 +13413,40 @@
         }
       }
     },
+    "error.code_invalid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrong or already used code. Wait for the next one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code faux ou déjà utilisé. Attends le suivant."
+          }
+        }
+      }
+    },
+    "error.code_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account asks for a code too."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton compte demande aussi un code."
+          }
+        }
+      }
+    },
     "error.conflict" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14079,6 +14147,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trop d’échéances dans cette période. Choisis-en une plus courte ou une seule charge."
+          }
+        }
+      }
+    },
+    "error.two_factor_required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server asks for two-factor login. Turn it on in the web app, under Security."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur demande la double authentification. Active-la dans l’app web, dans Sécurité."
           }
         }
       }
@@ -25585,6 +25670,40 @@
         }
       }
     },
+    "push.password_reset_created.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Admin made a link to change your password on %1$(time)@. If you did not ask for it, talk to them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un administrateur a créé un lien pour changer ton mot de passe le %1$(time)@. Si tu ne l’as pas demandé, parle-lui."
+          }
+        }
+      }
+    },
+    "push.password_reset_created.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password reset"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mot de passe réinitialisé"
+          }
+        }
+      }
+    },
     "push.summary.body" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33224,6 +33343,251 @@
         }
       }
     },
+    "security.twoFactor.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmer"
+          }
+        }
+      }
+    },
+    "security.twoFactor.description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With your password, you also type a code from an app on your phone (Aegis, Google Authenticator, Bitwarden…)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En plus de ton mot de passe, tu tapes un code donné par une app de ton téléphone (Aegis, Google Authenticator, Bitwarden…)."
+          }
+        }
+      }
+    },
+    "security.twoFactor.key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clé"
+          }
+        }
+      }
+    },
+    "security.twoFactor.on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On. %1$(count)lld recovery code left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "On. %1$(count)lld recovery codes left."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Activée. %1$(count)lld code de secours restant."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Activée. %1$(count)lld codes de secours restants."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "security.twoFactor.qr" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR code for the authenticator app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR code pour l’application d’authentification"
+          }
+        }
+      }
+    },
+    "security.twoFactor.recovery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep these recovery codes somewhere safe, away from your phone. Each one works once if you lose it. They will not be shown again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garde ces codes de secours en lieu sûr, ailleurs que sur ton téléphone. Chacun marche une fois si tu le perds. Ils ne seront plus affichés."
+          }
+        }
+      }
+    },
+    "security.twoFactor.required" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server asks for it: turn it on to see your accounts."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur la demande : active-la pour voir tes comptes."
+          }
+        }
+      }
+    },
+    "security.twoFactor.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I have saved them"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je les ai gardés"
+          }
+        }
+      }
+    },
+    "security.twoFactor.scan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan this code with the app, or type the key in it, then enter the 6 digits it shows."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanne ce code avec l’app, ou tapes-y la clé, puis entre les 6 chiffres affichés."
+          }
+        }
+      }
+    },
+    "security.twoFactor.start" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activer"
+          }
+        }
+      }
+    },
+    "security.twoFactor.stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactiver"
+          }
+        }
+      }
+    },
+    "security.twoFactor.stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two-factor login is off."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double authentification désactivée."
+          }
+        }
+      }
+    },
+    "security.twoFactor.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two-factor login"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double authentification"
+          }
+        }
+      }
+    },
     "server.address" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38627,13 +38991,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your bank announced this movement but has not posted it yet. Its amount may still change. It is not in your spending; the Account’s balance counts it only once the bank’s own balance does. Once posted, it becomes a Transaction you can categorise and share. If the bank says nothing more, it disappears after 10 days."
+            "value" : "Your bank announced this movement but has not posted it yet. No figure counts it, and its amount may still change. Once posted, it becomes a Transaction you can categorise and share. If the bank says nothing more, it disappears after 10 days."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ta banque a annoncé ce mouvement, mais ne l’a pas encore comptabilisé. Son montant peut encore changer. Il n’est pas dans tes dépenses ; le solde du compte ne le compte que si celui de la banque le compte déjà. Une fois comptabilisé, il devient une transaction que tu peux classer et partager. Si la banque n’en dit plus rien, il disparaît après 10 jours."
+            "value" : "Ta banque a annoncé ce mouvement, mais ne l’a pas encore comptabilisé. Aucun chiffre ne le compte et son montant peut encore changer. Une fois comptabilisé, il devient une transaction que tu peux classer et partager. Si la banque n’en dit plus rien, il disparaît après 10 jours."
           }
         }
       }

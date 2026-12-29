@@ -88,7 +88,7 @@ func NewHandler(o Options) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed on this route")
 	})
-	strict := NewStrictHandlerWithOptions(srv, []StrictMiddlewareFunc{requireSession}, StrictHTTPServerOptions{
+	strict := NewStrictHandlerWithOptions(srv, []StrictMiddlewareFunc{srv.requireTwoFactor, requireSession}, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.InfoContext(r.Context(), "bad request", "path", r.URL.Path, "err", err)
 			writeError(w, http.StatusBadRequest, "bad_request", "the request is not valid")

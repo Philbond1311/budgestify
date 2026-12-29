@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -179,6 +180,11 @@ func (s Server) CreatePasswordReset(ctx context.Context, req CreatePasswordReset
 		code, body, err := authError(err)
 		return CreatePasswordResetdefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	_, r := rawHTTP(ctx)
+	slog.WarnContext(ctx, "password reset link created", "user", req.UserId, "by", u.ID, "ip", s.clientIP(r))
+	if s.notify != nil {
+		s.notify.PasswordResetCreated(ctx, req.UserId)
+	}
 	return CreatePasswordReset201JSONResponse{Token: tok, ExpiresAt: expires}, nil
 }
 
@@ -188,7 +194,9 @@ func (s Server) ResetPassword(ctx context.Context, req ResetPasswordRequestObjec
 	if err := s.auth.ResetPassword(ctx, s.clientIP(r), req.Body.Token, req.Body.Password); err != nil {
 		retryAfter(ctx, err)
 		code, body, err := authError(err)
+		s.loginRefused(r, body.Code)
 		return ResetPassworddefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	slog.WarnContext(ctx, "password reset link used", "ip", s.clientIP(r))
 	return ResetPassword204Response{}, nil
 }

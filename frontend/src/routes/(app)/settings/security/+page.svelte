@@ -6,6 +6,7 @@
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api/client.js';
 	import FormError from '#lib/components/app/form-error.svelte';
+	import TwoFactor from '#lib/components/app/two-factor.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -153,6 +154,7 @@
 
 <h1 class="mb-6 text-3xl font-semibold tracking-tight">{t('security.title')}</h1>
 <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-2 2xl:grid-cols-3">
+	<TwoFactor />
 	<Card.Root>
 		<Card.Header>
 			<Card.Title>{t('security.password.title')}</Card.Title>

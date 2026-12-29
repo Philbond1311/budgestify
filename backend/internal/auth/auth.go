@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Rombond/budgestify/backend/internal/secretbox"
 	"github.com/Rombond/budgestify/backend/internal/store"
 )
 
@@ -98,15 +99,22 @@ type Service struct {
 	limiter *limiter // attempts that each cost a password check
 	// cheap counts what costs the caller nothing (reset links, OIDC logins), apart from limiter: such requests must not
 	// be able to fill its table and push the counters of real logins out
-	cheap        *limiter
-	opened       *limiter // sessions opened, by User: apart too, so that no flood of invented logins pushes them out
-	onUserCreate func(ctx context.Context, l store.Ledger, u store.User) error
+	cheap            *limiter
+	opened           *limiter // sessions opened, by User: apart too, so that no flood of invented logins pushes them out
+	codes            *limiter // wrong Two-factor codes, by User
+	onUserCreate     func(ctx context.Context, l store.Ledger, u store.User) error
+	box              *secretbox.Box
+	requireTwoFactor bool
 }
 
 // Options configures New. Now defaults to time.Now; OIDC is off when OIDC.Issuer is "".
 type Options struct {
 	Now  func() time.Time
 	OIDC OIDCConfig
+	// Box seals the Two-factor secrets: needed by every login of a User who has one.
+	Box *secretbox.Box
+	// RequireTwoFactor asks Two-factor of every User who has a password (see MustTurnOnTwoFactor).
+	RequireTwoFactor bool
 	// OnUserCreate runs in the transaction that creates a User (registration, OIDC auto-create).
 	OnUserCreate func(ctx context.Context, l store.Ledger, u store.User) error
 }
@@ -117,7 +125,8 @@ func New(st *store.Store, o Options) *Service {
 		o.Now = time.Now
 	}
 	s := &Service{st: st, now: o.Now, onUserCreate: o.OnUserCreate, limiter: newLimiter(loginFailWindow, limiterMaxKeys),
-		cheap: newLimiter(loginFailWindow, limiterMaxKeys), opened: newLimiter(loginFailWindow, limiterMaxKeys)}
+		cheap: newLimiter(loginFailWindow, limiterMaxKeys), opened: newLimiter(loginFailWindow, limiterMaxKeys),
+		codes: newLimiter(codeFailWindow, limiterMaxKeys), box: o.Box, requireTwoFactor: o.RequireTwoFactor}
 	if o.OIDC.Issuer != "" {
 		s.oidc = &oidcClient{cfg: o.OIDC, http: &http.Client{Timeout: oidcTimeout}}
 	}
@@ -172,9 +181,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (Use
 	return u, tok, err
 }
 
-// Login checks a login and password from client ip and starts a session for c.
-// Errors: ErrInvalidCredentials, *RateLimitedError, ErrBusy.
-func (s *Service) Login(ctx context.Context, ip, login, password string, c Client) (User, string, error) {
+// Login checks a login and password from client ip, and the Two-factor code of a User who has it ("" for none given), then
+// starts a session for c. Errors: ErrInvalidCredentials, ErrCodeRequired, ErrCodeInvalid, *RateLimitedError, ErrBusy.
+func (s *Service) Login(ctx context.Context, ip, login, password, code string, c Client) (User, string, error) {
 	if len(login) > MaxLoginLen || len(password) > MaxPasswordLen {
 		return User{}, "", ErrInvalidCredentials
 	}
@@ -203,6 +212,15 @@ func (s *Service) Login(ctx context.Context, ip, login, password string, c Clien
 	}
 	if !ok || u.PasswordHash == "" || u.DisabledAt != 0 { // a disabled User learns nothing more than a wrong password
 		return User{}, "", ErrInvalidCredentials
+	}
+	if u.TwoFactor {
+		if code == "" {
+			release() // the password was right: asking for the code is not a failure
+			return User{}, "", ErrCodeRequired
+		}
+		if err := s.spendCode(ctx, u, code); err != nil {
+			return User{}, "", err // a wrong code keeps counting as a failed login
+		}
 	}
 	release()
 	tok, err := s.startSession(ctx, u, c, u.PasswordHash)
