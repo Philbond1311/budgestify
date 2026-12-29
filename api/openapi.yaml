@@ -87,6 +87,9 @@ paths:
         password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
         past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
         passwords are being checked at once.
+        With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+        it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+        the login wherever they receive alerts.
       tags: [auth]
       security: []
       requestBody:
@@ -419,6 +422,106 @@ paths:
       responses:
         '204':
           description: Done.
+        default:
+          $ref: '#/components/responses/Error'
+  /me/two-factor:
+    get:
+      operationId: getTwoFactor
+      summary: The current User's Two-factor
+      tags: [auth]
+      responses:
+        '200':
+          description: Its state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TwoFactor'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: startTwoFactor
+      summary: Start turning Two-factor on
+      description: |
+        Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+        the password does (same errors). 409 `conflict` when Two-factor is already on.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  maxLength: 1024
+      responses:
+        '200':
+          description: What the authenticator app needs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TwoFactorSecret'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/two-factor/confirm:
+    post:
+      operationId: confirmTwoFactor
+      summary: Turn Two-factor on with a first code
+      description: |
+        Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+        many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      responses:
+        '200':
+          description: Two-factor is on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/two-factor/disable:
+    post:
+      operationId: disableTwoFactor
+      summary: Turn Two-factor off
+      description: |
+        Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+        when Two-factor is off.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                currentPassword:
+                  type: string
+                  maxLength: 1024
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      responses:
+        '204':
+          description: Two-factor is off.
         default:
           $ref: '#/components/responses/Error'
   /me/sessions:
@@ -4839,6 +4942,40 @@ components:
         deviceName:
           type: string
           description: The device of an App session; absent for a browser.
+    TwoFactor:
+      type: object
+      additionalProperties: false
+      required: [enabled, required, recoveryCodesLeft]
+      properties:
+        enabled:
+          type: boolean
+        required:
+          type: boolean
+          description: |
+            This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            security settings answers 403 `two_factor_required`.
+        recoveryCodesLeft:
+          type: integer
+    TwoFactorSecret:
+      type: object
+      additionalProperties: false
+      required: [secret, uri]
+      properties:
+        secret:
+          type: string
+          description: To type in an authenticator app (base32).
+        uri:
+          type: string
+          description: The same as an otpauth address, to show as a QR code.
+    RecoveryCodes:
+      type: object
+      additionalProperties: false
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
     LinkedIdentity:
       type: object
       additionalProperties: false
@@ -4909,6 +5046,11 @@ components:
         password:
           type: string
           maxLength: 1024
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
     AppLoginRequest:
       type: object
       additionalProperties: false
@@ -4920,6 +5062,11 @@ components:
         password:
           type: string
           maxLength: 1024
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
         deviceName:
           $ref: '#/components/schemas/DeviceName'
     AppRegisterRequest:

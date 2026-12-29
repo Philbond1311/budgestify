@@ -8,6 +8,8 @@ Domain language for Budgestify. No implementation details here.
 | **Admin** | A User who manages the server: invites new Users. The first User is admin. | superuser, root |
 | **App session** | What a native app keeps after a login on one device: its own token, which the User can end from their sessions without touching the others. A browser has a cookie session instead. | API key, device token |
 | **Linked identity** | An identity of the server's OIDC provider that logs in as a User, besides or instead of their password. The User sees and removes theirs. | linked account, SSO account |
+| **Two-factor** | A second proof asked with the password: the 6-digit code of an authenticator app. An OIDC login does not ask for it, the provider has its own. | 2FA, OTP |
+| **Recovery code** | A single-use code that replaces the authenticator app's when the device is lost. Shown once, when Two-factor is turned on. | backup code |
 | **Invitation** | A single-use, expiring token an Admin gives someone so they can register. | invite code |
 | **Household** | A group of Members sharing a budget. A trip with friends is also a Household (a **Trip**). | house, group |
 | **Member** | A User within a given Household, or a Guest of a Trip. | participant |

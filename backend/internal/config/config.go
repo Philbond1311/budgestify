@@ -27,6 +27,8 @@ type Config struct {
 	// OIDC login, off unless BUDGESTIFY_OIDC_ISSUER is set: BUDGESTIFY_OIDC_ISSUER, _CLIENT_ID, _CLIENT_SECRET,
 	// _REDIRECT_URL (https://<host>/api/v1/auth/oidc/callback), _AUTO_CREATE ("true" creates unknown Users).
 	OIDC OIDC
+	// RequireTwoFactor, from BUDGESTIFY_REQUIRE_TWO_FACTOR (on | off, default off), asks Two-factor of every User who has a password (ADR 0028).
+	RequireTwoFactor bool
 	// Web Push VAPID key pair (base64url) and contact, from BUDGESTIFY_VAPID_PUBLIC, _PRIVATE and _SUBJECT
 	// (mailto: or https: URL). Without a key pair, one is generated once and kept in the database.
 	VAPIDPublic, VAPIDPrivate, VAPIDSubject string
@@ -124,6 +126,13 @@ func Load() (Config, error) {
 		VAPIDSubject: getenv("BUDGESTIFY_VAPID_SUBJECT", ""),
 		Plaid: Plaid{ClientID: getenv("PLAID_CLIENT_ID", ""), Secret: getenv("PLAID_SECRET", ""),
 			Env: getenv("PLAID_ENV", "sandbox")},
+	}
+	switch strings.ToLower(getenv("BUDGESTIFY_REQUIRE_TWO_FACTOR", "off")) {
+	case "on", "true", "1":
+		c.RequireTwoFactor = true
+	case "off", "false", "0":
+	default:
+		return Config{}, errors.New("BUDGESTIFY_REQUIRE_TWO_FACTOR must be on or off")
 	}
 	c.BackupDir = getenv("BUDGESTIFY_BACKUP_DIR", "")
 	keep, err := strconv.Atoi(getenv("BUDGESTIFY_BACKUP_KEEP", "7"))

@@ -12,6 +12,7 @@ set wins. A wrong value stops the server with a message that names it.
 | `BUDGESTIFY_ENV_FILE` | `.env` (`/data/.env` in the image) | File of settings to read; missing is fine |
 | `BUDGESTIFY_TIMEZONE` | `UTC` | Time zone (`America/Toronto`) of the Households that have not chosen one, and of a User without Household |
 | `BUDGESTIFY_TRUST_PROXY` | `false` | `true` behind a reverse proxy that overwrites `X-Forwarded-For` and `X-Forwarded-Proto` and keeps the public `Host` header |
+| `BUDGESTIFY_REQUIRE_TWO_FACTOR` | `off` | `on` asks two-factor login of everyone who has a password: until they turn it on, they only reach their security settings. Recommended on the Internet. A login through the OpenID Connect provider is left to its own two-factor |
 | `BUDGESTIFY_BACKUP_DIR` | none | Directory for a consistent copy of the database every day and before each migration |
 | `BUDGESTIFY_BACKUP_KEEP` | `7` | How many copies of each kind to keep |
 
@@ -28,7 +29,7 @@ Off until the issuer is set.
 
 ## Secret key
 
-It encrypts the bank access tokens and the tokens of notification channels. Give **one** source, or none: a key is then
+It encrypts the bank access tokens, the tokens of notification channels and the two-factor secrets. Give **one** source, or none: a key is then
 created as `budgestify.key` next to the database. Without its key the server refuses to start when something is encrypted.
 
 | Variable | Default | Purpose |

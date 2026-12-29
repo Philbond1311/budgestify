@@ -360,10 +360,10 @@ func TestANewAppSessionIsToldToItsUser(t *testing.T) {
 		t.Fatalf("body = %q", e.out.last.Body)
 	}
 
-	// a browser's login says nothing
+	// a browser's login too
 	e.expect(e.do(e.client(), "POST", v1+"/auth/login", map[string]any{"login": "ann", "password": testPassword}), 200, "")
 	e.notify.Wait()
-	if got := e.push.sentTo(t); len(got) != 0 {
+	if got := e.push.sentTo(t); len(got) != 1 || !strings.Contains(got[0], "app_session_opened") {
 		t.Fatalf("after a browser's login = %v", got)
 	}
 }

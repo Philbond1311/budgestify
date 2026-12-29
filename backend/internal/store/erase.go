@@ -125,6 +125,8 @@ func (l Ledger) EraseUser(ctx context.Context, userID string, now int64) error {
 	return l.each(ctx, userID, now,
 		`DELETE FROM app_login_codes WHERE user_id = ?`,
 		`DELETE FROM password_resets WHERE user_id = ?`,
+		`DELETE FROM recovery_codes WHERE user_id = ?`,
+		`DELETE FROM two_factors WHERE user_id = ?`,
 		`DELETE FROM oidc_flows WHERE link_user_id = ?`,
 		`DELETE FROM identities WHERE user_id = ?`,
 		`DELETE FROM push_devices WHERE user_id = ?`,

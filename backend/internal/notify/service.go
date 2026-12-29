@@ -408,8 +408,29 @@ func (s *Service) appSessionOpened(ctx context.Context, userID, device string) e
 		}
 		return ' '
 	}, device)), " ")
-	a := Alert{Key: string(KindAppSession) + "|" + uuid.NewString(), Kind: KindAppSession, URL: "/settings/security",
-		Params: map[string]string{"device": device, "time": at.Format("2006-01-02 15:04")}}
+	return s.sendNow(ctx, userID, Alert{Key: string(KindAppSession) + "|" + uuid.NewString(), Kind: KindAppSession, URL: "/settings/security",
+		Params: map[string]string{"device": device, "time": at.Format("2006-01-02 15:04")}})
+}
+
+// PasswordResetCreated tells a User that an Admin made a link that changes their password: whoever has it can get in as
+// them. At once, whatever the preferences, and before its use turns their channels off.
+func (s *Service) PasswordResetCreated(ctx context.Context, userID string) {
+	s.sending.Go(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), userBudget)
+		defer cancel()
+		at, err := s.ledger.LocalTime(ctx, userID, "")
+		if err == nil {
+			err = s.sendNow(ctx, userID, Alert{Key: string(KindPasswordReset) + "|" + uuid.NewString(), Kind: KindPasswordReset,
+				URL: "/settings/security", Params: map[string]string{"time": at.Format("2006-01-02 15:04")}})
+		}
+		if err != nil {
+			slog.ErrorContext(ctx, "alert of a password reset", "user", userID, "err", err)
+		}
+	})
+}
+
+// sendNow sends an alert to everywhere the User receives them.
+func (s *Service) sendNow(ctx context.Context, userID string, a Alert) error {
 	subs, err := s.st.PushSubscriptions(ctx, userID)
 	if err != nil {
 		return err

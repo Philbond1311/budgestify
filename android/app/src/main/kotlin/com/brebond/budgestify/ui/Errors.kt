@@ -15,6 +15,9 @@ fun Throwable.explanation(): Int = when (this) {
 @StringRes
 fun refusal(code: String, reason: String? = null): Int = when (code) {
     "invalid_credentials" -> R.string.error_invalid_credentials
+    "code_required" -> R.string.error_code_required
+    "code_invalid" -> R.string.error_code_invalid
+    "two_factor_required" -> R.string.error_two_factor_required
     "login_taken" -> R.string.error_login_taken
     "invitation_required" -> R.string.error_invitation_required
     "invitation_invalid" -> R.string.error_invitation_invalid

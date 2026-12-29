@@ -112,7 +112,18 @@ const NO_SESSION_EXPECTED = new Set([
 	'/api/v1/auth/providers'
 ]);
 api.use({
-	onResponse({ request, response }) {
+	async onResponse({ request, response }) {
+		if (response.status === 403) {
+			// this server wants two-factor first: the only page that works is the one that turns it on
+			const { code } = await response
+				.clone()
+				.json()
+				.catch(() => ({}));
+			const security = resolve('/(app)/settings/security');
+			if (code === 'two_factor_required' && location.pathname !== security)
+				location.replace(security);
+			return;
+		}
 		if (response.status !== 401) return;
 		if (NO_SESSION_EXPECTED.has(new URL(request.url, location.origin).pathname)) return;
 		session.user = null;
@@ -123,6 +134,9 @@ api.use({
 
 const KNOWN = new Set([
 	'invalid_credentials',
+	'code_required',
+	'code_invalid',
+	'two_factor_required',
 	'login_taken',
 	'invitation_required',
 	'invitation_invalid',

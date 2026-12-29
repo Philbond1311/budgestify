@@ -18,6 +18,9 @@
 
 	let login = $state('');
 	let password = $state('');
+	// asked once the password was right, for a User with Two-factor
+	let code = $state('');
+	let codeAsked = $state(false);
 	let busy = $state(false);
 	let error = $state('');
 
@@ -39,8 +42,15 @@
 				data: user,
 				error: err,
 				response
-			} = await api.POST('/auth/login', { body: { login, password } });
+			} = await api.POST('/auth/login', {
+				body: { login, password, ...(codeAsked ? { code } : {}) }
+			});
 			if (!user) {
+				if (err?.code === 'code_required') {
+					codeAsked = true;
+					return;
+				}
+				code = '';
 				error = errorMessage(err?.code, response);
 				return;
 			}
@@ -67,7 +77,14 @@
 	<FormError message={error} />
 	<div class="grid gap-2">
 		<Label for="login">{t('auth.field.login')}</Label>
-		<Input id="login" bind:value={login} autocomplete="username" autocapitalize="none" required />
+		<Input
+			id="login"
+			bind:value={login}
+			oninput={() => (codeAsked = false)}
+			autocomplete="username"
+			autocapitalize="none"
+			required
+		/>
 	</div>
 	<div class="grid gap-2">
 		<Label for="password">{t('auth.field.password')}</Label>
@@ -79,6 +96,23 @@
 			required
 		/>
 	</div>
+	{#if codeAsked}
+		<div class="grid gap-2">
+			<Label for="code">{t('auth.field.code')}</Label>
+			<Input
+				id="code"
+				bind:value={code}
+				autocomplete="one-time-code"
+				autocapitalize="none"
+				spellcheck="false"
+				maxlength={64}
+				aria-describedby="code-hint"
+				required
+				{@attach (el: HTMLElement) => el.focus()}
+			/>
+			<p id="code-hint" class="text-xs text-muted-foreground">{t('auth.field.codeHint')}</p>
+		</div>
+	{/if}
 	<Button type="submit" size="lg" class="h-11" disabled={busy}>{t('auth.login.submit')}</Button>
 </form>
 
