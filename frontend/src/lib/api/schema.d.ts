@@ -55,8 +55,12 @@ export interface paths {
          * Log in with a login and password
          * @description Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
          *     and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-         *     password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+         *     password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+         *     past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
          *     passwords are being checked at once.
+         *     With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+         *     it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+         *     the login wherever they receive alerts.
          */
         post: operations["login"];
         delete?: never;
@@ -77,7 +81,7 @@ export interface paths {
         /**
          * Log a native app in with a login and password
          * @description Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-         *     is set. An App session sent along is ended.
+         *     is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
          */
         post: operations["appLogin"];
         delete?: never;
@@ -309,6 +313,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/two-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current User's Two-factor */
+        get: operations["getTwoFactor"];
+        put?: never;
+        /**
+         * Start turning Two-factor on
+         * @description Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+         *     the password does (same errors). 409 `conflict` when Two-factor is already on.
+         */
+        post: operations["startTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Two-factor on with a first code
+         * @description Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+         *     many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+         */
+        post: operations["confirmTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/two-factor/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Two-factor off
+         * @description Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+         *     when Two-factor is off.
+         */
+        post: operations["disableTwoFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -448,7 +516,17 @@ export interface paths {
          */
         put: operations["updateUser"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a disabled User for good (admin)
+         * @description Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+         *     the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+         *     Household stay, with their display name as author. They leave their other Households; one that would be left without
+         *     an admin gets its longest-standing Member. This cannot be undone.
+         *
+         *     409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+         *     them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+         */
+        delete: operations["deleteUser"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1379,7 +1457,7 @@ export interface paths {
         /**
          * Purchases a bank announced and has not posted yet, newest first
          * @description Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-         *     Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+         *     Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
          */
         get: operations["listPending"];
         put?: never;
@@ -2165,7 +2243,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Left to live of a month, per currency, smoothed and cash
+         * Left to live of a month, smoothed and cash
          * @description Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
          *     uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
          *     outside charges (the month's Spending without the Transactions that settle a Due item). The Cash view
@@ -2173,8 +2251,9 @@ export interface paths {
          *     the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
          *     its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
          *     currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-         *     month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-         *     personal tree converts nothing: one entry per currency.
+         *     month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+         *     the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+         *     an amount with no rate is in none of them but in `unconverted`.
          */
         get: operations["getLeftToLive"];
         put?: never;
@@ -2201,10 +2280,9 @@ export interface paths {
          *     parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
          *     from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
          *     netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-         *     Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-         *     Household converts lines in another currency into its Reference currency at the rate of each line's date
-         *     (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-         *     listed in `unconverted` and counted nowhere.
+         *     Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+         *     currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+         *     `unconverted` and counted nowhere.
          */
         get: operations["getCashflow"];
         put?: never;
@@ -3024,13 +3102,14 @@ export interface paths {
         get?: never;
         /**
          * Replace an Operation
-         * @description Same rules as creating; 409 `conflict` when the history would no longer add up.
+         * @description Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+         *     the bank reported.
          */
         put: operations["updateOperation"];
         post?: never;
         /**
          * Delete an Operation
-         * @description 409 `conflict` when later sales depended on it.
+         * @description 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
          */
         delete: operations["deleteOperation"];
         options?: never;
@@ -3077,6 +3156,30 @@ export interface paths {
          *     unless a Member), never its Members' personal Accounts. Valuation rules as for an Account.
          */
         get: operations["getPortfolio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portfolio/gain-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The unrealized gain of the investment Accounts over time, oldest first
+         * @description Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+         *     as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+         *     replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+         *     and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+         *     `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+         */
+        get: operations["getGainHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3460,6 +3563,24 @@ export interface components {
             /** @description The device of an App session; absent for a browser. */
             deviceName?: string;
         };
+        TwoFactor: {
+            enabled: boolean;
+            /**
+             * @description This server asks it of every User who has a password. Until they turn it on, every call but those of their
+             *     security settings answers 403 `two_factor_required`.
+             */
+            required: boolean;
+            recoveryCodesLeft: number;
+        };
+        TwoFactorSecret: {
+            /** @description To type in an authenticator app (base32). */
+            secret: string;
+            /** @description The same as an otpauth address, to show as a QR code. */
+            uri: string;
+        };
+        RecoveryCodes: {
+            codes: string[];
+        };
         LinkedIdentity: {
             id: string;
             /** @description What the provider calls it (username, else email or name); absent until it logs in again if it was linked before this field. */
@@ -3492,10 +3613,14 @@ export interface components {
         LoginRequest: {
             login: string;
             password: string;
+            /** @description The authenticator app's code, or a Recovery code; needed when the User has Two-factor. */
+            code?: string;
         };
         AppLoginRequest: {
             login: string;
             password: string;
+            /** @description The authenticator app's code, or a Recovery code; needed when the User has Two-factor. */
+            code?: string;
             deviceName: components["schemas"]["DeviceName"];
         };
         AppRegisterRequest: {
@@ -3776,7 +3901,7 @@ export interface components {
             openingBalance: components["schemas"]["Money"];
             /**
              * @description The balance today, in the Account's currency: the opening balance plus the live Transactions the reader
-             *     sees. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
+             *     sees, plus the pending lines the bank's own balance already counts. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
              *     everything is sold), as in the Net worth.
              */
             balance: components["schemas"]["Money"];
@@ -3797,7 +3922,7 @@ export interface components {
              */
             bankBalanceAsOf?: string;
             /**
-             * @description The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+             * @description The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
              *     agrees with the bank. A short one is only timing between the bank's balance and the posted lines.
              */
             drift?: components["schemas"]["Money"];
@@ -3814,7 +3939,9 @@ export interface components {
             historyLoading?: boolean;
             /**
              * @description True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
-             *     UI flags it and offers the align action. Never true for a loan. Present with `bankBalance`.
+             *     UI flags it and offers the align action. Never true for a loan, nor while a payment not posted on both sides
+             *     yet explains the difference (`alignOpeningBalance` is then the current opening balance). Present with
+             *     `bankBalance`.
              */
             driftPersistent?: boolean;
             hidden: boolean;
@@ -4697,6 +4824,14 @@ export interface components {
             parts?: components["schemas"]["HouseholdPart"][];
             /** @description Personal view only, `totals` with every part added. */
             together?: components["schemas"]["ForecastTotals"][];
+            /**
+             * @description What amounts in other currencies came to, by currency and in that currency, before they were converted into
+             *     the figures (`together` in the personal view, else `totals`). In the personal view, a Household whose Reference currency is
+             *     another one counts as a whole.
+             */
+            converted?: components["schemas"]["ForecastTotals"][];
+            /** @description What has no exchange rate, by currency and in that currency. It is counted in no figure. */
+            unconverted?: components["schemas"]["ForecastTotals"][];
         };
         HouseholdPart: {
             householdId: string;
@@ -4868,6 +5003,7 @@ export interface components {
             price?: components["schemas"]["Decimal"];
             amount: components["schemas"]["Money"];
             fees: components["schemas"]["Money"];
+            /** @description The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions. */
             externalId?: string;
         };
         /**
@@ -5005,6 +5141,14 @@ export interface components {
             gain: components["schemas"]["Money"];
             simpleReturn?: string;
             incomplete: number;
+        };
+        GainPoint: {
+            date: components["schemas"]["Date"];
+            value: components["schemas"]["Money"];
+            cost: components["schemas"]["Money"];
+            gain: components["schemas"]["Money"];
+            /** @description `gain` over `cost` ("0.0834"), absent without a cost. */
+            simpleReturn?: string;
         };
         /** @enum {string} */
         RoomSubtype: "tfsa" | "rrsp" | "fhsa";
@@ -5477,6 +5621,107 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactor"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currentPassword?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What the authenticator app needs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorSecret"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor is on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    disableTwoFactor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currentPassword?: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Two-factor is off. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listSessions: {
         parameters: {
             query?: never;
@@ -5652,6 +5897,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ManagedUser"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The User is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -9480,6 +9746,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getGainHistory: {
+        parameters: {
+            query?: {
+                /** @description A Household the User is a Member of; omitted for the User's personal tree. */
+                householdId?: components["parameters"]["BudgetHouseholdId"];
+                accountId?: string;
+                from?: components["schemas"]["Date"];
+                /**
+                 * @description Reference currency of a personal tree (default: that of the User's first Household, else CAD). A
+                 *     Household is always in its own Reference currency (a different one is 400).
+                 */
+                currency?: components["parameters"]["PortfolioCurrency"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Points. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GainPoint"][];
                 };
             };
             default: components["responses"]["Error"];

@@ -58,8 +58,9 @@ public final class Session {
         }
     }
 
-    public func signIn(to address: ServerAddress, login: String, password: String) async throws {
-        let request = Components.Schemas.AppLoginRequest(login: login, password: password, deviceName: deviceName)
+    /// `code`: the Two-factor code, asked with a `code_required` refusal.
+    public func signIn(to address: ServerAddress, login: String, password: String, code: String? = nil) async throws {
+        let request = Components.Schemas.AppLoginRequest(login: login, password: password, code: code, deviceName: deviceName)
         let client = publicClient(address)
         accept(try await Failure.unwrapping { try await client.appLogin(body: .json(request)).ok.body.json }, from: address)
     }

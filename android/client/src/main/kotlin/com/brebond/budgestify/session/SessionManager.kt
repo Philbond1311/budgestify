@@ -76,7 +76,9 @@ class SessionManager(
         current.value = Session.NoServer
     }
 
-    suspend fun login(login: String, password: String) = start { it.auth.appLogin(AppLoginRequest(login, password, deviceName)) }
+    /** [code]: the Two-factor code, asked with a `code_required` refusal. */
+    suspend fun login(login: String, password: String, code: String? = null) =
+        start { it.auth.appLogin(AppLoginRequest(login = login, password = password, deviceName = deviceName, code = code)) }
 
     suspend fun register(login: String, displayName: String, password: String, locale: String, invitation: String?) =
         start { it.auth.appRegister(AppRegisterRequest(login, displayName, password, deviceName, locale, invitation)) }

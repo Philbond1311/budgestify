@@ -69,8 +69,9 @@ type env struct {
 // newEnv runs the real API router on a temp SQLite store. With oidc, a fake identity provider is configured.
 type envCfg struct {
 	oidc, autoCreate, trustProxy bool
-	noConnections                bool   // the server has no Plaid configuration
-	noRelay                      bool   // the server has no Push relay
+	noConnections                bool // the server has no Plaid configuration
+	noRelay                      bool // the server has no Push relay
+	requireTwoFactor             bool
 	issuer                       string // overrides the fake provider's URL (an unreachable provider)
 }
 
@@ -91,7 +92,11 @@ func newEnvWith(t *testing.T, cfg envCfg) *env {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
 	e.url = srv.URL
-	opts := auth.Options{Now: e.clock.now, OnUserCreate: ledger.SeedPersonalCategories}
+	box, err := secretbox.New(bytes.Repeat([]byte{42}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := auth.Options{Now: e.clock.now, OnUserCreate: ledger.SeedPersonalCategories, Box: box, RequireTwoFactor: cfg.requireTwoFactor}
 	if cfg.oidc {
 		e.idp = newFakeIDP(t, e.clock)
 		issuer := e.idp.url
@@ -118,11 +123,8 @@ func newEnvWith(t *testing.T, cfg envCfg) *env {
 	if err2 != nil {
 		t.Fatal(err2)
 	}
+	t.Cleanup(e.notify.Wait) // before the store closes
 	e.bank = connector.NewFake()
-	box, err2 := secretbox.New(bytes.Repeat([]byte{42}, 32))
-	if err2 != nil {
-		t.Fatal(err2)
-	}
 	e.prices = portfolio.NewFakePrices()
 	e.prices.Now = e.clock.now
 	e.portfolio = portfolio.New(st, led, portfolio.Options{Prices: e.prices, Now: e.clock.now})

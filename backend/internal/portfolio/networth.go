@@ -40,6 +40,12 @@ func (s *Service) netWorthOf(ctx context.Context, l store.Ledger, t tree, date s
 	for _, b := range bals {
 		bal[b.AccountID] = b
 	}
+	pending := map[string]money.Amount{}
+	if date == t.today {
+		if pending, err = ledger.CountedPending(ctx, l, ids(t.accounts), date, s.now()); err != nil {
+			return nw, err
+		}
+	}
 	var invIDs []string
 	for _, a := range t.accounts {
 		if a.Type == string(ledger.Investment) {
@@ -121,6 +127,12 @@ func (s *Service) netWorthOf(ctx context.Context, l store.Ledger, t tree, date s
 		own, err := money.New(bal[a.ID].Minor, a.Currency)
 		if err != nil {
 			return nw, err
+		}
+		if p, ok := pending[a.ID]; ok {
+			if own, err = own.Add(p); err != nil {
+				incomplete()
+				continue
+			}
 		}
 		liability := isLiabilityType(a.Type) && own.Minor() < 0
 		if liability {
@@ -291,7 +303,7 @@ func (s *Service) NetWorthHistory(ctx context.Context, actor, householdID, from,
 }
 
 // Snapshot stores what every investment Account fed by a Connector is worth today, in its own currency: the part of a
-// Net worth history that cannot be computed later, since past Positions are not kept. Idempotent per day: it replaces.
+// Net worth or gain history that cannot be computed later, since past Positions are not kept. Idempotent per day: it replaces.
 func (s *Service) Snapshot(ctx context.Context) error {
 	l := s.st.LedgerRead()
 	hs, err := l.HouseholdIDs(ctx)
@@ -316,7 +328,7 @@ func (s *Service) Snapshot(ctx context.Context) error {
 			today: s.led.TodayInHousehold(row)}, rows))
 	}
 	for _, u := range us {
-		cur, err := defaultCurrency(ctx, l, u)
+		cur, err := ledger.PersonalCurrency(ctx, l, u)
 		if err != nil {
 			return err
 		}
@@ -360,7 +372,9 @@ func (s *Service) snapshotTree(ctx context.Context, l store.Ledger, t tree, now 
 			return err
 		}
 		if v.Incomplete == 0 {
-			rows = append(rows, store.AccountValueRow{AccountID: a.ID, Date: t.today, Currency: a.Currency, Minor: v.Value.Minor(), CreatedAt: now})
+			cost, gain := v.Cost.Minor(), v.Gain.Minor()
+			rows = append(rows, store.AccountValueRow{AccountID: a.ID, Date: t.today, Currency: a.Currency, Minor: v.Value.Minor(),
+				Cost: &cost, Gain: &gain, CreatedAt: now})
 		}
 	}
 	if len(rows) == 0 {

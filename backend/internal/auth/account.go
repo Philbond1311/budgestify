@@ -286,7 +286,7 @@ func (s *Service) ResetPassword(ctx context.Context, ip, token, next string) err
 	return nil
 }
 
-// GeneratePassword gives a User a new random password, enables them, ends all their sessions and unlinks their identities:
+// GeneratePassword gives a User a new random password, enables them, turns their Two-factor off, ends all their sessions and unlinks their identities:
 // the way back in of an Admin who is locked out, from the server's command line.
 func (s *Service) GeneratePassword(ctx context.Context, login string) (string, error) {
 	u, err := s.st.UserByLogin(ctx, login)

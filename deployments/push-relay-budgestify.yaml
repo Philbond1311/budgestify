@@ -44,6 +44,14 @@ events:
     category: banks
     en: { title: "Bank account to place", body: "A bank account waits to be told where it goes." }
     fr: { title: "Compte bancaire à placer", body: "Un compte bancaire attend que tu dises où il va." }
+  app_session_opened:
+    category: other
+    en: { title: "New login", body: "An app logged in to your account." }
+    fr: { title: "Nouvelle connexion", body: "Une app s’est connectée à ton compte." }
+  password_reset_created:
+    category: other
+    en: { title: "Password reset", body: "An Admin made a link to change your password." }
+    fr: { title: "Mot de passe réinitialisé", body: "Un administrateur a créé un lien pour changer ton mot de passe." }
   summary:
     category: other
     en: { title: "Budgestify", body: "Several things need you." }

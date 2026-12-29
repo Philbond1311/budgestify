@@ -290,8 +290,12 @@ public enum Operations {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
+    /// With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+    /// it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+    /// the login wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/login`.
@@ -435,7 +439,7 @@ public enum Operations {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -2212,6 +2216,604 @@ public enum Operations {
             }
         }
     }
+    /// The current User's Two-factor
+    ///
+    /// - Remark: HTTP `GET /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)`.
+    public enum GetTwoFactor {
+        public static let id: Swift.String = "getTwoFactor"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/two-factor/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetTwoFactor.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetTwoFactor.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetTwoFactor.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            public init(headers: Operations.GetTwoFactor.Input.Headers = .init()) {
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/GET/responses/200/content/application\/json`.
+                    case json(Components.Schemas.TwoFactor)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.TwoFactor {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetTwoFactor.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetTwoFactor.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Its state.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetTwoFactor.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetTwoFactor.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Start turning Two-factor on
+    ///
+    /// Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+    /// the password does (same errors). 409 `conflict` when Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)`.
+    public enum StartTwoFactor {
+        public static let id: Swift.String = "startTwoFactor"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/two-factor/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartTwoFactor.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.StartTwoFactor.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.StartTwoFactor.Input.Headers
+            /// - Remark: Generated from `#/paths/me/two-factor/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/POST/requestBody/json/currentPassword`.
+                    public var currentPassword: Swift.String?
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - currentPassword:
+                    public init(currentPassword: Swift.String? = nil) {
+                        self.currentPassword = currentPassword
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case currentPassword
+                    }
+                }
+                /// - Remark: Generated from `#/paths/me/two-factor/POST/requestBody/content/application\/json`.
+                case json(Operations.StartTwoFactor.Input.Body.JsonPayload)
+            }
+            public var body: Operations.StartTwoFactor.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.StartTwoFactor.Input.Headers = .init(),
+                body: Operations.StartTwoFactor.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.TwoFactorSecret)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.TwoFactorSecret {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.StartTwoFactor.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.StartTwoFactor.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// What the authenticator app needs.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.StartTwoFactor.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.StartTwoFactor.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Turn Two-factor on with a first code
+    ///
+    /// Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+    /// many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/confirm`.
+    /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)`.
+    public enum ConfirmTwoFactor {
+        public static let id: Swift.String = "confirmTwoFactor"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ConfirmTwoFactor.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.ConfirmTwoFactor.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.ConfirmTwoFactor.Input.Headers
+            /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/requestBody/json/code`.
+                    public var code: Swift.String
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - code:
+                    public init(code: Swift.String) {
+                        self.code = code
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case code
+                    }
+                }
+                /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/requestBody/content/application\/json`.
+                case json(Operations.ConfirmTwoFactor.Input.Body.JsonPayload)
+            }
+            public var body: Operations.ConfirmTwoFactor.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.ConfirmTwoFactor.Input.Headers = .init(),
+                body: Operations.ConfirmTwoFactor.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/confirm/POST/responses/200/content/application\/json`.
+                    case json(Components.Schemas.RecoveryCodes)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.RecoveryCodes {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.ConfirmTwoFactor.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.ConfirmTwoFactor.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Two-factor is on.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.ConfirmTwoFactor.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.ConfirmTwoFactor.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Turn Two-factor off
+    ///
+    /// Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+    /// when Two-factor is off.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/disable`.
+    /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)`.
+    public enum DisableTwoFactor {
+        public static let id: Swift.String = "disableTwoFactor"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DisableTwoFactor.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DisableTwoFactor.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DisableTwoFactor.Input.Headers
+            /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/requestBody`.
+            @frozen public enum Body: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/requestBody/json`.
+                public struct JsonPayload: Codable, Hashable, Sendable {
+                    /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/requestBody/json/currentPassword`.
+                    public var currentPassword: Swift.String?
+                    /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/requestBody/json/code`.
+                    public var code: Swift.String
+                    /// Creates a new `JsonPayload`.
+                    ///
+                    /// - Parameters:
+                    ///   - currentPassword:
+                    ///   - code:
+                    public init(
+                        currentPassword: Swift.String? = nil,
+                        code: Swift.String
+                    ) {
+                        self.currentPassword = currentPassword
+                        self.code = code
+                    }
+                    public enum CodingKeys: String, CodingKey {
+                        case currentPassword
+                        case code
+                    }
+                }
+                /// - Remark: Generated from `#/paths/me/two-factor/disable/POST/requestBody/content/application\/json`.
+                case json(Operations.DisableTwoFactor.Input.Body.JsonPayload)
+            }
+            public var body: Operations.DisableTwoFactor.Input.Body
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - headers:
+            ///   - body:
+            public init(
+                headers: Operations.DisableTwoFactor.Input.Headers = .init(),
+                body: Operations.DisableTwoFactor.Input.Body
+            ) {
+                self.headers = headers
+                self.body = body
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// Two-factor is off.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DisableTwoFactor.Output.NoContent)
+            /// Two-factor is off.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DisableTwoFactor.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
     /// The current User's open sessions, latest used first
     ///
     /// - Remark: HTTP `GET /me/sessions`.
@@ -3264,6 +3866,146 @@ public enum Operations {
             /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
             ///
             /// - Remark: Generated from `#/paths//users/{userId}/put(updateUser)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    public enum DeleteUser {
+        public static let id: Swift.String = "deleteUser"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/users/{userId}/DELETE/path`.
+            public struct Path: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/users/{userId}/DELETE/path/userId`.
+                public var userId: Swift.String
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - userId:
+                public init(userId: Swift.String) {
+                    self.userId = userId
+                }
+            }
+            public var path: Operations.DeleteUser.Input.Path
+            /// - Remark: Generated from `#/paths/users/{userId}/DELETE/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteUser.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.DeleteUser.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.DeleteUser.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.DeleteUser.Input.Path,
+                headers: Operations.DeleteUser.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct NoContent: Sendable, Hashable {
+                /// Creates a new `NoContent`.
+                public init() {}
+            }
+            /// The User is deleted.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            case noContent(Operations.DeleteUser.Output.NoContent)
+            /// The User is deleted.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/204`.
+            ///
+            /// HTTP response code: `204 noContent`.
+            public static var noContent: Self {
+                .noContent(.init())
+            }
+            /// The associated value of the enum case if `self` is `.noContent`.
+            ///
+            /// - Throws: An error if `self` is not `.noContent`.
+            /// - SeeAlso: `.noContent`.
+            public var noContent: Operations.DeleteUser.Output.NoContent {
+                get throws {
+                    switch self {
+                    case let .noContent(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "noContent",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)/responses/default`.
             ///
             /// HTTP response code: `default`.
             case `default`(statusCode: Swift.Int, Components.Responses._Error)
@@ -12339,7 +13081,7 @@ public enum Operations {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.
@@ -19112,7 +19854,7 @@ public enum Operations {
             }
         }
     }
-    /// Left to live of a month, per currency, smoothed and cash
+    /// Left to live of a month, smoothed and cash
     ///
     /// Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
     /// uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
@@ -19121,8 +19863,9 @@ public enum Operations {
     /// the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
     /// its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
     /// currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-    /// month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-    /// personal tree converts nothing: one entry per currency.
+    /// month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+    /// the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+    /// an amount with no rate is in none of them but in `unconverted`.
     ///
     ///
     /// - Remark: HTTP `GET /budget/left-to-live`.
@@ -19290,10 +20033,9 @@ public enum Operations {
     /// parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
     /// from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
     /// netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-    /// Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-    /// Household converts lines in another currency into its Reference currency at the rate of each line's date
-    /// (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-    /// listed in `unconverted` and counted nowhere.
+    /// Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+    /// currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+    /// `unconverted` and counted nowhere.
     ///
     ///
     /// - Remark: HTTP `GET /budget/cashflow`.
@@ -26230,7 +26972,9 @@ public enum Operations {
     }
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
@@ -26395,7 +27139,7 @@ public enum Operations {
     }
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -26840,6 +27584,183 @@ public enum Operations {
             /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
             ///
             /// - Remark: Generated from `#/paths//portfolio/get(getPortfolio)/responses/default`.
+            ///
+            /// HTTP response code: `default`.
+            case `default`(statusCode: Swift.Int, Components.Responses._Error)
+            /// The associated value of the enum case if `self` is `.`default``.
+            ///
+            /// - Throws: An error if `self` is not `.`default``.
+            /// - SeeAlso: `.`default``.
+            public var `default`: Components.Responses._Error {
+                get throws {
+                    switch self {
+                    case let .`default`(_, response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "default",
+                            response: self
+                        )
+                    }
+                }
+            }
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .json
+                ]
+            }
+        }
+    }
+    /// The unrealized gain of the investment Accounts over time, oldest first
+    ///
+    /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+    /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+    ///
+    ///
+    /// - Remark: HTTP `GET /portfolio/gain-history`.
+    /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)`.
+    public enum GetGainHistory {
+        public static let id: Swift.String = "getGainHistory"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/query`.
+            public struct Query: Sendable, Hashable {
+                /// A Household the User is a Member of; omitted for the User's personal tree.
+                ///
+                /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/query/householdId`.
+                public var householdId: Components.Parameters.BudgetHouseholdId?
+                /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/query/accountId`.
+                public var accountId: Swift.String?
+                /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/query/from`.
+                public var from: Components.Schemas.Date?
+                /// Reference currency of a personal tree (default: that of the User's first Household, else CAD). A
+                /// Household is always in its own Reference currency (a different one is 400).
+                ///
+                ///
+                /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/query/currency`.
+                public var currency: Components.Parameters.PortfolioCurrency?
+                /// Creates a new `Query`.
+                ///
+                /// - Parameters:
+                ///   - householdId: A Household the User is a Member of; omitted for the User's personal tree.
+                ///   - accountId:
+                ///   - from:
+                ///   - currency: Reference currency of a personal tree (default: that of the User's first Household, else CAD). A
+                public init(
+                    householdId: Components.Parameters.BudgetHouseholdId? = nil,
+                    accountId: Swift.String? = nil,
+                    from: Components.Schemas.Date? = nil,
+                    currency: Components.Parameters.PortfolioCurrency? = nil
+                ) {
+                    self.householdId = householdId
+                    self.accountId = accountId
+                    self.from = from
+                    self.currency = currency
+                }
+            }
+            public var query: Operations.GetGainHistory.Input.Query
+            /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetGainHistory.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.GetGainHistory.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.GetGainHistory.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - query:
+            ///   - headers:
+            public init(
+                query: Operations.GetGainHistory.Input.Query = .init(),
+                headers: Operations.GetGainHistory.Input.Headers = .init()
+            ) {
+                self.query = query
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/portfolio/gain-history/GET/responses/200/content/application\/json`.
+                    case json([Components.Schemas.GainPoint])
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: [Components.Schemas.GainPoint] {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.GetGainHistory.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.GetGainHistory.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// Points.
+            ///
+            /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.GetGainHistory.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.GetGainHistory.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Any error. Clients branch on `code`; `message` is for logs and is never localised.
+            ///
+            /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)/responses/default`.
             ///
             /// HTTP response code: `default`.
             case `default`(statusCode: Swift.Int, Components.Responses._Error)

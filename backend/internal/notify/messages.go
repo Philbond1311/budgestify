@@ -17,6 +17,8 @@ var texts = map[string]map[Kind][2]string{
 		KindCapNear:       {"Cap almost reached: {category}", "Spending in {category} is at 80% of its Cap or more, with {days} days left in the month."},
 		KindConnection:    {"{bank} needs you", "{bank} no longer updates your accounts. Open the app to fix it."},
 		KindConnectionMap: {"{bank} has a new account", "A new account at {bank} waits: say where it goes, or ignore it."},
+		KindAppSession:    {"New login: {device}", "{device} logged in to your account on {time}. If it was not you, end that session and change your password."},
+		KindPasswordReset: {"Password reset", "An Admin made a link to change your password on {time}. If you did not ask for it, talk to them."},
 		KindSummary:       {"Budgestify", "{count} new alerts: open the app to see them."},
 	},
 	"fr": {
@@ -28,6 +30,8 @@ var texts = map[string]map[Kind][2]string{
 		KindCapNear:       {"Plafond presque atteint : {category}", "Les dépenses de {category} sont à 80 % de leur plafond ou plus, et il reste {days} jours dans le mois."},
 		KindConnection:    {"{bank} a besoin de toi", "{bank} ne met plus tes comptes à jour. Ouvre l’app pour réparer."},
 		KindConnectionMap: {"{bank} a un nouveau compte", "Un nouveau compte chez {bank} attend : dis où il va, ou ignore-le."},
+		KindAppSession:    {"Nouvelle connexion : {device}", "{device} s’est connecté à ton compte le {time}. Si ce n’était pas toi, ferme cette session et change ton mot de passe."},
+		KindPasswordReset: {"Mot de passe réinitialisé", "Un administrateur a créé un lien pour changer ton mot de passe le {time}. Si tu ne l’as pas demandé, parle-lui."},
 		KindSummary:       {"Budgestify", "{count} nouvelles alertes : ouvre l’app pour les voir."},
 	},
 }
@@ -42,11 +46,10 @@ func Text(kind Kind, params map[string]string, locale string) (title, body strin
 	if !ok {
 		t = texts[lang][KindSummary]
 	}
-	fill := func(s string) string {
-		for k, v := range params {
-			s = strings.ReplaceAll(s, "{"+k+"}", v)
-		}
-		return s
+	pairs := make([]string, 0, 2*len(params))
+	for k, v := range params {
+		pairs = append(pairs, "{"+k+"}", v)
 	}
-	return fill(t[0]), fill(t[1])
+	fill := strings.NewReplacer(pairs...) // one pass: a name that looks like a parameter stays as it is
+	return fill.Replace(t[0]), fill.Replace(t[1])
 }

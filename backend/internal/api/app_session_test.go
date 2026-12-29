@@ -337,3 +337,51 @@ func TestAnEntrySentTwiceIsRecordedOnce(t *testing.T) {
 	e.expect(ann.do("DELETE", "/transactions/"+id, nil), 204, "")
 	e.expect(ann.do("POST", "/transactions", coffee, key, k1), 409, "already_recorded")
 }
+
+func TestANewAppSessionIsToldToItsUser(t *testing.T) {
+	e, ann, _ := ledgerUsers(t)
+	e.expect(e.do(ann, "POST", v1+"/notifications/subscriptions", pushSub("https://fcm.googleapis.com/fcm/send/ann")), 204, "")
+	e.expect(e.do(ann, "PUT", v1+"/me", map[string]any{"displayName": "ann", "locale": "en", "timezone": "America/Toronto"}), 200, "")
+	phone := e.appLogin("ann", "Ann's\n{time} phone")
+	e.expect(phone.do("POST", "/notifications/devices", map[string]any{"platform": "ios", "token": iosTok(1), "locale": "fr"}), 200, "")
+	e.notify.Wait()
+	e.push.take(t)
+	e.out.take()
+
+	e.appLogin("ann", "Ann's\n{time} tablet")
+	e.notify.Wait()
+	if got := e.push.sentTo(t); len(got) != 1 || !strings.Contains(got[0], "app_session_opened") {
+		t.Fatalf("browser = %v", got)
+	}
+	if got := e.out.take(); len(got) != 1 || !strings.HasSuffix(got[0], "app_session_opened Nouvelle connexion : Ann's {time} tablet") {
+		t.Fatalf("device = %v", got)
+	}
+	if !strings.Contains(e.out.last.Body, "le 2026-11-18 07:00.") {
+		t.Fatalf("body = %q", e.out.last.Body)
+	}
+
+	// a browser's login too
+	e.expect(e.do(e.client(), "POST", v1+"/auth/login", map[string]any{"login": "ann", "password": testPassword}), 200, "")
+	e.notify.Wait()
+	if got := e.push.sentTo(t); len(got) != 1 || !strings.Contains(got[0], "app_session_opened") {
+		t.Fatalf("after a browser's login = %v", got)
+	}
+}
+
+func TestOneUserOpensOnlySoManySessions(t *testing.T) {
+	e, _, _ := ledgerUsers(t)
+	in := func(login string) resp {
+		return app{e: e}.do("POST", "/auth/app/login", map[string]any{"login": login, "password": testPassword, "deviceName": "Phone"})
+	}
+	n := 0
+	for ; n < 30 && in("ann").status == 200; n++ {
+	}
+	r := in("ann")
+	e.expect(r, 429, "rate_limited")
+	if n < 15 || n > 20 || r.header.Get("Retry-After") == "" {
+		t.Fatalf("%d sessions opened, Retry-After %q", n, r.header.Get("Retry-After"))
+	}
+	e.expect(in("bob"), 200, "")
+	e.clock.advance(16 * time.Minute)
+	e.expect(in("ann"), 200, "")
+}

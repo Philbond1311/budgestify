@@ -237,8 +237,12 @@ public struct Client: APIProtocol {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
+    /// With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+    /// it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+    /// the login wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/login`.
@@ -328,7 +332,7 @@ public struct Client: APIProtocol {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -1327,6 +1331,333 @@ public struct Client: APIProtocol {
             }
         )
     }
+    /// The current User's Two-factor
+    ///
+    /// - Remark: HTTP `GET /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)`.
+    public func getTwoFactor(_ input: Operations.GetTwoFactor.Input) async throws -> Operations.GetTwoFactor.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetTwoFactor.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/me/two-factor",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetTwoFactor.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TwoFactor.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Start turning Two-factor on
+    ///
+    /// Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+    /// the password does (same errors). 409 `conflict` when Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)`.
+    public func startTwoFactor(_ input: Operations.StartTwoFactor.Input) async throws -> Operations.StartTwoFactor.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.StartTwoFactor.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/me/two-factor",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.StartTwoFactor.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.TwoFactorSecret.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Turn Two-factor on with a first code
+    ///
+    /// Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+    /// many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/confirm`.
+    /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)`.
+    public func confirmTwoFactor(_ input: Operations.ConfirmTwoFactor.Input) async throws -> Operations.ConfirmTwoFactor.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.ConfirmTwoFactor.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/me/two-factor/confirm",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.ConfirmTwoFactor.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.RecoveryCodes.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Turn Two-factor off
+    ///
+    /// Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+    /// when Two-factor is off.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/disable`.
+    /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)`.
+    public func disableTwoFactor(_ input: Operations.DisableTwoFactor.Input) async throws -> Operations.DisableTwoFactor.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.DisableTwoFactor.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/me/two-factor/disable",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case let .json(value):
+                    body = try converter.setRequiredRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
     /// The current User's open sessions, latest used first
     ///
     /// - Remark: HTTP `GET /me/sessions`.
@@ -1877,6 +2208,74 @@ public struct Client: APIProtocol {
                         preconditionFailure("bestContentType chose an invalid content type.")
                     }
                     return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    public func deleteUser(_ input: Operations.DeleteUser.Input) async throws -> Operations.DeleteUser.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.DeleteUser.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/users/{}",
+                    parameters: [
+                        input.path.userId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .delete
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 204:
+                    return .noContent(.init())
                 default:
                     let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
                     let body: Components.Responses._Error.Body
@@ -6796,7 +7195,7 @@ public struct Client: APIProtocol {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.
@@ -10647,7 +11046,7 @@ public struct Client: APIProtocol {
             }
         )
     }
-    /// Left to live of a month, per currency, smoothed and cash
+    /// Left to live of a month, smoothed and cash
     ///
     /// Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
     /// uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
@@ -10656,8 +11055,9 @@ public struct Client: APIProtocol {
     /// the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
     /// its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
     /// currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-    /// month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-    /// personal tree converts nothing: one entry per currency.
+    /// month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+    /// the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+    /// an amount with no rate is in none of them but in `unconverted`.
     ///
     ///
     /// - Remark: HTTP `GET /budget/left-to-live`.
@@ -10758,10 +11158,9 @@ public struct Client: APIProtocol {
     /// parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
     /// from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
     /// netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-    /// Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-    /// Household converts lines in another currency into its Reference currency at the rate of each line's date
-    /// (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-    /// listed in `unconverted` and counted nowhere.
+    /// Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+    /// currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+    /// `unconverted` and counted nowhere.
     ///
     ///
     /// - Remark: HTTP `GET /budget/cashflow`.
@@ -14691,7 +15090,9 @@ public struct Client: APIProtocol {
     }
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
@@ -14782,7 +15183,7 @@ public struct Client: APIProtocol {
     }
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -15006,6 +15407,118 @@ public struct Client: APIProtocol {
                     case "application/json":
                         body = try await converter.getResponseBodyAsJSON(
                             Components.Schemas.Portfolio.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// The unrealized gain of the investment Accounts over time, oldest first
+    ///
+    /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+    /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+    ///
+    ///
+    /// - Remark: HTTP `GET /portfolio/gain-history`.
+    /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)`.
+    public func getGainHistory(_ input: Operations.GetGainHistory.Input) async throws -> Operations.GetGainHistory.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.GetGainHistory.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/portfolio/gain-history",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .get
+                )
+                suppressMutabilityWarning(&request)
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "householdId",
+                    value: input.query.householdId
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "accountId",
+                    value: input.query.accountId
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "from",
+                    value: input.query.from
+                )
+                try converter.setQueryItemAsURI(
+                    in: &request,
+                    style: .form,
+                    explode: true,
+                    name: "currency",
+                    value: input.query.currency
+                )
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.GetGainHistory.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            [Components.Schemas.GainPoint].self,
                             from: responseBody,
                             transforming: { value in
                                 .json(value)

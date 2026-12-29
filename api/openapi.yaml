@@ -84,8 +84,12 @@ paths:
       description: |
         Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
         and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-        password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+        password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+        past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
         passwords are being checked at once.
+        With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+        it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+        the login wherever they receive alerts.
       tags: [auth]
       security: []
       requestBody:
@@ -109,7 +113,7 @@ paths:
       summary: Log a native app in with a login and password
       description: |
         Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-        is set. An App session sent along is ended.
+        is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
       tags: [auth]
       security: []
       requestBody:
@@ -420,6 +424,106 @@ paths:
           description: Done.
         default:
           $ref: '#/components/responses/Error'
+  /me/two-factor:
+    get:
+      operationId: getTwoFactor
+      summary: The current User's Two-factor
+      tags: [auth]
+      responses:
+        '200':
+          description: Its state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TwoFactor'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: startTwoFactor
+      summary: Start turning Two-factor on
+      description: |
+        Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+        the password does (same errors). 409 `conflict` when Two-factor is already on.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                currentPassword:
+                  type: string
+                  maxLength: 1024
+      responses:
+        '200':
+          description: What the authenticator app needs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TwoFactorSecret'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/two-factor/confirm:
+    post:
+      operationId: confirmTwoFactor
+      summary: Turn Two-factor on with a first code
+      description: |
+        Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+        many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      responses:
+        '200':
+          description: Two-factor is on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        default:
+          $ref: '#/components/responses/Error'
+  /me/two-factor/disable:
+    post:
+      operationId: disableTwoFactor
+      summary: Turn Two-factor off
+      description: |
+        Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+        when Two-factor is off.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                currentPassword:
+                  type: string
+                  maxLength: 1024
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+      responses:
+        '204':
+          description: Two-factor is off.
+        default:
+          $ref: '#/components/responses/Error'
   /me/sessions:
     get:
       operationId: listSessions
@@ -583,6 +687,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ManagedUser'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteUser
+      summary: Delete a disabled User for good (admin)
+      description: |
+        Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+        the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+        Household stay, with their display name as author. They leave their other Households; one that would be left without
+        an admin gets its longest-standing Member. This cannot be undone.
+
+        409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+        them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+      tags: [auth]
+      responses:
+        '204':
+          description: The User is deleted.
         default:
           $ref: '#/components/responses/Error'
   /users/{userId}/connections:
@@ -1850,7 +1971,7 @@ paths:
       summary: Purchases a bank announced and has not posted yet, newest first
       description: |
         Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-        Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+        Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
       tags: [ledger]
       parameters:
         - name: householdId
@@ -2873,7 +2994,7 @@ paths:
   /budget/left-to-live:
     get:
       operationId: getLeftToLive
-      summary: Left to live of a month, per currency, smoothed and cash
+      summary: Left to live of a month, smoothed and cash
       description: |
         Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
         uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
@@ -2882,8 +3003,9 @@ paths:
         the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
         its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
         currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-        month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-        personal tree converts nothing: one entry per currency.
+        month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+        the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+        an amount with no rate is in none of them but in `unconverted`.
       tags: [budget]
       parameters:
         - $ref: '#/components/parameters/BudgetHouseholdId'
@@ -2909,10 +3031,9 @@ paths:
         parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
         from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
         netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-        Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-        Household converts lines in another currency into its Reference currency at the rate of each line's date
-        (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-        listed in `unconverted` and counted nowhere.
+        Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+        currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+        `unconverted` and counted nowhere.
       tags: [budget]
       parameters:
         - $ref: '#/components/parameters/BudgetHouseholdId'
@@ -3896,7 +4017,9 @@ paths:
     put:
       operationId: updateOperation
       summary: Replace an Operation
-      description: Same rules as creating; 409 `conflict` when the history would no longer add up.
+      description: |
+        Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+        the bank reported.
       tags: [portfolio]
       requestBody:
         required: true
@@ -3916,7 +4039,7 @@ paths:
     delete:
       operationId: deleteOperation
       summary: Delete an Operation
-      description: 409 `conflict` when later sales depended on it.
+      description: 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
       tags: [portfolio]
       responses:
         '204':
@@ -3967,6 +4090,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Portfolio'
+        default:
+          $ref: '#/components/responses/Error'
+  /portfolio/gain-history:
+    get:
+      operationId: getGainHistory
+      summary: The unrealized gain of the investment Accounts over time, oldest first
+      description: |
+        Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+        as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+        replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+        and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+        `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+      tags: [portfolio]
+      parameters:
+        - $ref: '#/components/parameters/BudgetHouseholdId'
+        - name: accountId
+          in: query
+          schema:
+            type: string
+            maxLength: 191
+        - name: from
+          in: query
+          schema:
+            $ref: '#/components/schemas/Date'
+        - $ref: '#/components/parameters/PortfolioCurrency'
+      responses:
+        '200':
+          description: Points.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GainPoint'
         default:
           $ref: '#/components/responses/Error'
   /contribution-room:
@@ -4785,6 +4942,40 @@ components:
         deviceName:
           type: string
           description: The device of an App session; absent for a browser.
+    TwoFactor:
+      type: object
+      additionalProperties: false
+      required: [enabled, required, recoveryCodesLeft]
+      properties:
+        enabled:
+          type: boolean
+        required:
+          type: boolean
+          description: |
+            This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            security settings answers 403 `two_factor_required`.
+        recoveryCodesLeft:
+          type: integer
+    TwoFactorSecret:
+      type: object
+      additionalProperties: false
+      required: [secret, uri]
+      properties:
+        secret:
+          type: string
+          description: To type in an authenticator app (base32).
+        uri:
+          type: string
+          description: The same as an otpauth address, to show as a QR code.
+    RecoveryCodes:
+      type: object
+      additionalProperties: false
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
     LinkedIdentity:
       type: object
       additionalProperties: false
@@ -4855,6 +5046,11 @@ components:
         password:
           type: string
           maxLength: 1024
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
     AppLoginRequest:
       type: object
       additionalProperties: false
@@ -4866,6 +5062,11 @@ components:
         password:
           type: string
           maxLength: 1024
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
         deviceName:
           $ref: '#/components/schemas/DeviceName'
     AppRegisterRequest:
@@ -5403,7 +5604,7 @@ components:
         balance:
           description: |
             The balance today, in the Account's currency: the opening balance plus the live Transactions the reader
-            sees. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
+            sees, plus the pending lines the bank's own balance already counts. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
             everything is sold), as in the Net worth.
           $ref: '#/components/schemas/Money'
         balanceIncomplete:
@@ -5423,7 +5624,7 @@ components:
           description: When the bank says `bankBalance` is from (the sync time when it does not say).
         drift:
           description: |
-            The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+            The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
             agrees with the bank. A short one is only timing between the bank's balance and the posted lines.
           $ref: '#/components/schemas/Money'
         alignOpeningBalance:
@@ -5441,7 +5642,9 @@ components:
           type: boolean
           description: |
             True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
-            UI flags it and offers the align action. Never true for a loan. Present with `bankBalance`.
+            UI flags it and offers the align action. Never true for a loan, nor while a payment not posted on both sides
+            yet explains the difference (`alignOpeningBalance` is then the current opening balance). Present with
+            `bankBalance`.
         hidden:
           type: boolean
         archived:
@@ -7099,6 +7302,19 @@ components:
           description: Personal view only, `totals` with every part added.
           items:
             $ref: '#/components/schemas/ForecastTotals'
+        converted:
+          type: array
+          description: |
+            What amounts in other currencies came to, by currency and in that currency, before they were converted into
+            the figures (`together` in the personal view, else `totals`). In the personal view, a Household whose Reference currency is
+            another one counts as a whole.
+          items:
+            $ref: '#/components/schemas/ForecastTotals'
+        unconverted:
+          type: array
+          description: What has no exchange rate, by currency and in that currency. It is counted in no figure.
+          items:
+            $ref: '#/components/schemas/ForecastTotals'
     HouseholdPart:
       type: object
       additionalProperties: false
@@ -7467,6 +7683,7 @@ components:
           $ref: '#/components/schemas/Money'
         externalId:
           type: string
+          description: The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions.
     OperationInput:
       type: object
       additionalProperties: false
@@ -7697,6 +7914,22 @@ components:
           type: string
         incomplete:
           type: integer
+    GainPoint:
+      type: object
+      additionalProperties: false
+      required: [date, value, cost, gain]
+      properties:
+        date:
+          $ref: '#/components/schemas/Date'
+        value:
+          $ref: '#/components/schemas/Money'
+        cost:
+          $ref: '#/components/schemas/Money'
+        gain:
+          $ref: '#/components/schemas/Money'
+        simpleReturn:
+          type: string
+          description: '`gain` over `cost` ("0.0834"), absent without a cost.'
     RoomSubtype:
       type: string
       enum: [tfsa, rrsp, fhsa]

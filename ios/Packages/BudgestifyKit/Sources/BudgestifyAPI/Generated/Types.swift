@@ -31,8 +31,12 @@ public protocol APIProtocol: Sendable {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
+    /// With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+    /// it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+    /// the login wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/login`.
@@ -41,7 +45,7 @@ public protocol APIProtocol: Sendable {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -153,6 +157,38 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /me/password`.
     /// - Remark: Generated from `#/paths//me/password/put(changePassword)`.
     func changePassword(_ input: Operations.ChangePassword.Input) async throws -> Operations.ChangePassword.Output
+    /// The current User's Two-factor
+    ///
+    /// - Remark: HTTP `GET /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)`.
+    func getTwoFactor(_ input: Operations.GetTwoFactor.Input) async throws -> Operations.GetTwoFactor.Output
+    /// Start turning Two-factor on
+    ///
+    /// Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+    /// the password does (same errors). 409 `conflict` when Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)`.
+    func startTwoFactor(_ input: Operations.StartTwoFactor.Input) async throws -> Operations.StartTwoFactor.Output
+    /// Turn Two-factor on with a first code
+    ///
+    /// Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+    /// many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/confirm`.
+    /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)`.
+    func confirmTwoFactor(_ input: Operations.ConfirmTwoFactor.Input) async throws -> Operations.ConfirmTwoFactor.Output
+    /// Turn Two-factor off
+    ///
+    /// Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+    /// when Two-factor is off.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/disable`.
+    /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)`.
+    func disableTwoFactor(_ input: Operations.DisableTwoFactor.Input) async throws -> Operations.DisableTwoFactor.Output
     /// The current User's open sessions, latest used first
     ///
     /// - Remark: HTTP `GET /me/sessions`.
@@ -212,6 +248,20 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /users/{userId}`.
     /// - Remark: Generated from `#/paths//users/{userId}/put(updateUser)`.
     func updateUser(_ input: Operations.UpdateUser.Input) async throws -> Operations.UpdateUser.Output
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    func deleteUser(_ input: Operations.DeleteUser.Input) async throws -> Operations.DeleteUser.Output
     /// Unlink every bank of a disabled User (admin)
     ///
     /// For a User who can no longer do it. As `DELETE /connections/{connectionId}` for each of their Bank connections,
@@ -681,7 +731,7 @@ public protocol APIProtocol: Sendable {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.
@@ -1097,7 +1147,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /budget/caps/{categoryId}/history`.
     /// - Remark: Generated from `#/paths//budget/caps/{categoryId}/history/get(getCapHistory)`.
     func getCapHistory(_ input: Operations.GetCapHistory.Input) async throws -> Operations.GetCapHistory.Output
-    /// Left to live of a month, per currency, smoothed and cash
+    /// Left to live of a month, smoothed and cash
     ///
     /// Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
     /// uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
@@ -1106,8 +1156,9 @@ public protocol APIProtocol: Sendable {
     /// the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
     /// its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
     /// currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-    /// month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-    /// personal tree converts nothing: one entry per currency.
+    /// month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+    /// the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+    /// an amount with no rate is in none of them but in `unconverted`.
     ///
     ///
     /// - Remark: HTTP `GET /budget/left-to-live`.
@@ -1122,10 +1173,9 @@ public protocol APIProtocol: Sendable {
     /// parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
     /// from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
     /// netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-    /// Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-    /// Household converts lines in another currency into its Reference currency at the rate of each line's date
-    /// (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-    /// listed in `unconverted` and counted nowhere.
+    /// Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+    /// currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+    /// `unconverted` and counted nowhere.
     ///
     ///
     /// - Remark: HTTP `GET /budget/cashflow`.
@@ -1540,14 +1590,16 @@ public protocol APIProtocol: Sendable {
     func createOperation(_ input: Operations.CreateOperation.Input) async throws -> Operations.CreateOperation.Output
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
     func updateOperation(_ input: Operations.UpdateOperation.Input) async throws -> Operations.UpdateOperation.Output
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -1573,6 +1625,18 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /portfolio`.
     /// - Remark: Generated from `#/paths//portfolio/get(getPortfolio)`.
     func getPortfolio(_ input: Operations.GetPortfolio.Input) async throws -> Operations.GetPortfolio.Output
+    /// The unrealized gain of the investment Accounts over time, oldest first
+    ///
+    /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+    /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+    ///
+    ///
+    /// - Remark: HTTP `GET /portfolio/gain-history`.
+    /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)`.
+    func getGainHistory(_ input: Operations.GetGainHistory.Input) async throws -> Operations.GetGainHistory.Output
     /// The current User's Contribution room for a year (TFSA, RRSP, FHSA)
     ///
     /// The limit is entered by hand. Used is the sum of the year's contributions to the User's own personal
@@ -1642,8 +1706,12 @@ extension APIProtocol {
     ///
     /// Starts a new session (any session cookie sent along is ended). Failed attempts are limited per client IP
     /// and per login: past the limit the answer is 429 `rate_limited` with `Retry-After`. Wrong login and wrong
-    /// password both answer 401 `invalid_credentials`. 503 `server_busy` with `Retry-After` when too many
+    /// password both answer 401 `invalid_credentials`. One User opens at most 20 sessions in 15 minutes, by any way in:
+    /// past that, the same 429 even with the right password. 503 `server_busy` with `Retry-After` when too many
     /// passwords are being checked at once.
+    /// With Two-factor on, the right password without `code` answers 403 `code_required`: send the same request again with
+    /// it. A wrong or already used code answers 401 `code_invalid`, and counts as a failed attempt. The User is told of
+    /// the login wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/login`.
@@ -1660,7 +1728,7 @@ extension APIProtocol {
     /// Log a native app in with a login and password
     ///
     /// Like /auth/login (same limits and errors), but starts an App session: the token is in the answer, once, and no cookie
-    /// is set. An App session sent along is ended.
+    /// is set. An App session sent along is ended. The User is told of the new device wherever they receive alerts.
     ///
     ///
     /// - Remark: HTTP `POST /auth/app/login`.
@@ -1850,6 +1918,64 @@ extension APIProtocol {
             body: body
         ))
     }
+    /// The current User's Two-factor
+    ///
+    /// - Remark: HTTP `GET /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/get(getTwoFactor)`.
+    public func getTwoFactor(headers: Operations.GetTwoFactor.Input.Headers = .init()) async throws -> Operations.GetTwoFactor.Output {
+        try await getTwoFactor(Operations.GetTwoFactor.Input(headers: headers))
+    }
+    /// Start turning Two-factor on
+    ///
+    /// Returns a new secret for the authenticator app; nothing changes until /me/two-factor/confirm. Asks for what changing
+    /// the password does (same errors). 409 `conflict` when Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor`.
+    /// - Remark: Generated from `#/paths//me/two-factor/post(startTwoFactor)`.
+    public func startTwoFactor(
+        headers: Operations.StartTwoFactor.Input.Headers = .init(),
+        body: Operations.StartTwoFactor.Input.Body
+    ) async throws -> Operations.StartTwoFactor.Output {
+        try await startTwoFactor(Operations.StartTwoFactor.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Turn Two-factor on with a first code
+    ///
+    /// Returns the Recovery codes, shown only here. 403 `code_invalid` for a wrong code (429 `rate_limited` after too
+    /// many), 409 `conflict` when /me/two-factor was not started or Two-factor is already on.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/confirm`.
+    /// - Remark: Generated from `#/paths//me/two-factor/confirm/post(confirmTwoFactor)`.
+    public func confirmTwoFactor(
+        headers: Operations.ConfirmTwoFactor.Input.Headers = .init(),
+        body: Operations.ConfirmTwoFactor.Input.Body
+    ) async throws -> Operations.ConfirmTwoFactor.Output {
+        try await confirmTwoFactor(Operations.ConfirmTwoFactor.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// Turn Two-factor off
+    ///
+    /// Asks for what changing the password does (same errors), and a code: 403 `code_invalid` for a wrong one. 409 `conflict`
+    /// when Two-factor is off.
+    ///
+    ///
+    /// - Remark: HTTP `POST /me/two-factor/disable`.
+    /// - Remark: Generated from `#/paths//me/two-factor/disable/post(disableTwoFactor)`.
+    public func disableTwoFactor(
+        headers: Operations.DisableTwoFactor.Input.Headers = .init(),
+        body: Operations.DisableTwoFactor.Input.Body
+    ) async throws -> Operations.DisableTwoFactor.Output {
+        try await disableTwoFactor(Operations.DisableTwoFactor.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// The current User's open sessions, latest used first
     ///
     /// - Remark: HTTP `GET /me/sessions`.
@@ -1949,6 +2075,28 @@ extension APIProtocol {
             path: path,
             headers: headers,
             body: body
+        ))
+    }
+    /// Delete a disabled User for good (admin)
+    ///
+    /// Deletes their login, their personal Accounts with the private lines on them, their connections, plan and settings, and
+    /// the Households nobody else ever took part in. Their banks are unlinked first. Shared lines and the History of a
+    /// Household stay, with their display name as author. They leave their other Households; one that would be left without
+    /// an admin gets its longest-standing Member. This cannot be undone.
+    ///
+    /// 409 `conflict` for a User who is not disabled, 409 `balance_not_settled` or `named_in_rule` when a Household holds
+    /// them back as it would any Member who leaves (nothing is deleted), 409 `sync_in_progress` while a bank is syncing.
+    ///
+    ///
+    /// - Remark: HTTP `DELETE /users/{userId}`.
+    /// - Remark: Generated from `#/paths//users/{userId}/delete(deleteUser)`.
+    public func deleteUser(
+        path: Operations.DeleteUser.Input.Path,
+        headers: Operations.DeleteUser.Input.Headers = .init()
+    ) async throws -> Operations.DeleteUser.Output {
+        try await deleteUser(Operations.DeleteUser.Input(
+            path: path,
+            headers: headers
         ))
     }
     /// Unlink every bank of a disabled User (admin)
@@ -2908,7 +3056,7 @@ extension APIProtocol {
     /// Purchases a bank announced and has not posted yet, newest first
     ///
     /// Of the User's personal Accounts, of a Household's joint Accounts with `householdId`, or of one Account. They are not
-    /// Transactions: no figure counts them, and their amount may still change. Gone once posted, or after 10 days.
+    /// Transactions: spending never counts them, and their amount may still change; an Account's `balance` counts them once the bank's does. Gone once posted, or after 10 days.
     ///
     ///
     /// - Remark: HTTP `GET /pending-transactions`.
@@ -3684,7 +3832,7 @@ extension APIProtocol {
             headers: headers
         ))
     }
-    /// Left to live of a month, per currency, smoothed and cash
+    /// Left to live of a month, smoothed and cash
     ///
     /// Income (Recurring charges with a positive amount, plus what was received outside them: income categories and
     /// uncategorised inflows, never Transfers) − Monthly-equivalent charges − real spending
@@ -3693,8 +3841,9 @@ extension APIProtocol {
     /// the month of the payment; a skipped one for nothing. Active charges only (not archived). A Household uses
     /// its Shared charges and lines; without `householdId`, the User's own. A Household converts amounts in another
     /// currency into its Reference currency (ADR 0012): lines at the rate of their date, charges at the rate of the
-    /// month's last day (today's for a later month); an amount with no rate keeps its own currency's entry. A
-    /// personal tree converts nothing: one entry per currency.
+    /// month's last day (today's for a later month). A personal tree does the same into the User's Reference currency:
+    /// the one of their profile, else their oldest home's, else that of most of their Accounts. `totals` and `together` therefore hold one entry at most;
+    /// an amount with no rate is in none of them but in `unconverted`.
     ///
     ///
     /// - Remark: HTTP `GET /budget/left-to-live`.
@@ -3717,10 +3866,9 @@ extension APIProtocol {
     /// parent carries beyond them is its own lines. Income above spending flows to `savings`, spending above income is drawn
     /// from `deficit`. Same scope and Spending rule as Left to live (Transfers excluded, expense categories
     /// netted per category); uncategorised inflows count as income. A Household uses its Shared lines and its
-    /// Reference currency; without `householdId`, the User's own lines in the currency most of them use. A
-    /// Household converts lines in another currency into its Reference currency at the rate of each line's date
-    /// (ADR 0012); lines with no rate available, and every line in another currency of a personal tree, are
-    /// listed in `unconverted` and counted nowhere.
+    /// Reference currency; without `householdId`, the User's own lines and Reference currency. Lines in another
+    /// currency are converted at the rate of their date (ADR 0012); lines with no rate available are listed in
+    /// `unconverted` and counted nowhere.
     ///
     ///
     /// - Remark: HTTP `GET /budget/cashflow`.
@@ -4477,7 +4625,9 @@ extension APIProtocol {
     }
     /// Replace an Operation
     ///
-    /// Same rules as creating; 409 `conflict` when the history would no longer add up.
+    /// Same rules as creating; 409 `conflict` when the history would no longer add up, 409 `positions_from_connector` for one
+    /// the bank reported.
+    ///
     ///
     /// - Remark: HTTP `PUT /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/put(updateOperation)`.
@@ -4494,7 +4644,7 @@ extension APIProtocol {
     }
     /// Delete an Operation
     ///
-    /// 409 `conflict` when later sales depended on it.
+    /// 409 `conflict` when later sales depended on it, 409 `positions_from_connector` for one the bank reported.
     ///
     /// - Remark: HTTP `DELETE /accounts/{accountId}/operations/{operationId}`.
     /// - Remark: Generated from `#/paths//accounts/{accountId}/operations/{operationId}/delete(deleteOperation)`.
@@ -4542,6 +4692,26 @@ extension APIProtocol {
         headers: Operations.GetPortfolio.Input.Headers = .init()
     ) async throws -> Operations.GetPortfolio.Output {
         try await getPortfolio(Operations.GetPortfolio.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// The unrealized gain of the investment Accounts over time, oldest first
+    ///
+    /// Same scope as `/portfolio`, or `accountId` alone (`householdId` is then ignored). From `from` (default as far back
+    /// as it is known) to today, at most 120 points: over a longer period the days are spaced out evenly. Operations are
+    /// replayed at the Prices of each day. An Account whose Positions come from a Connector has the days the server stored,
+    /// and those since the first Operation its bank reported: the later ones are undone from its Positions of today, and
+    /// `value` then leaves cash out. A day on which any Account cannot be told in full has no point.
+    ///
+    ///
+    /// - Remark: HTTP `GET /portfolio/gain-history`.
+    /// - Remark: Generated from `#/paths//portfolio/gain-history/get(getGainHistory)`.
+    public func getGainHistory(
+        query: Operations.GetGainHistory.Input.Query = .init(),
+        headers: Operations.GetGainHistory.Input.Headers = .init()
+    ) async throws -> Operations.GetGainHistory.Output {
+        try await getGainHistory(Operations.GetGainHistory.Input(
             query: query,
             headers: headers
         ))

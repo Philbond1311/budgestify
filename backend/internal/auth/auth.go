@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Rombond/budgestify/backend/internal/secretbox"
 	"github.com/Rombond/budgestify/backend/internal/store"
 )
 
@@ -42,6 +43,8 @@ const (
 	loginFailsPerLogin = 5
 	loginFailsPerIP    = 20
 	loginFailWindow    = 15 * time.Minute
+	// loginsPerUser is how many sessions one User may open in loginFailWindow, whatever the way in
+	loginsPerUser = 20
 )
 
 // Errors callers map to responses.
@@ -78,11 +81,11 @@ func (in RegisterInput) validate() error {
 	return nil
 }
 
-// RateLimitedError is returned by Login when too many attempts failed recently.
+// RateLimitedError is returned when too many logins failed recently, or too many sessions were opened.
 type RateLimitedError struct{ RetryAfter time.Duration }
 
 func (e *RateLimitedError) Error() string {
-	return fmt.Sprintf("too many failed logins, retry in %s", e.RetryAfter)
+	return fmt.Sprintf("too many logins, retry in %s", e.RetryAfter)
 }
 
 // User is the logged-in person.
@@ -96,14 +99,22 @@ type Service struct {
 	limiter *limiter // attempts that each cost a password check
 	// cheap counts what costs the caller nothing (reset links, OIDC logins), apart from limiter: such requests must not
 	// be able to fill its table and push the counters of real logins out
-	cheap        *limiter
-	onUserCreate func(ctx context.Context, l store.Ledger, u store.User) error
+	cheap            *limiter
+	opened           *limiter // sessions opened, by User: apart too, so that no flood of invented logins pushes them out
+	codes            *limiter // wrong Two-factor codes, by User
+	onUserCreate     func(ctx context.Context, l store.Ledger, u store.User) error
+	box              *secretbox.Box
+	requireTwoFactor bool
 }
 
 // Options configures New. Now defaults to time.Now; OIDC is off when OIDC.Issuer is "".
 type Options struct {
 	Now  func() time.Time
 	OIDC OIDCConfig
+	// Box seals the Two-factor secrets: needed by every login of a User who has one.
+	Box *secretbox.Box
+	// RequireTwoFactor asks Two-factor of every User who has a password (see MustTurnOnTwoFactor).
+	RequireTwoFactor bool
 	// OnUserCreate runs in the transaction that creates a User (registration, OIDC auto-create).
 	OnUserCreate func(ctx context.Context, l store.Ledger, u store.User) error
 }
@@ -114,7 +125,8 @@ func New(st *store.Store, o Options) *Service {
 		o.Now = time.Now
 	}
 	s := &Service{st: st, now: o.Now, onUserCreate: o.OnUserCreate, limiter: newLimiter(loginFailWindow, limiterMaxKeys),
-		cheap: newLimiter(loginFailWindow, limiterMaxKeys)}
+		cheap: newLimiter(loginFailWindow, limiterMaxKeys), opened: newLimiter(loginFailWindow, limiterMaxKeys),
+		codes: newLimiter(codeFailWindow, limiterMaxKeys), box: o.Box, requireTwoFactor: o.RequireTwoFactor}
 	if o.OIDC.Issuer != "" {
 		s.oidc = &oidcClient{cfg: o.OIDC, http: &http.Client{Timeout: oidcTimeout}}
 	}
@@ -169,9 +181,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (Use
 	return u, tok, err
 }
 
-// Login checks a login and password from client ip and starts a session for c.
-// Errors: ErrInvalidCredentials, *RateLimitedError, ErrBusy.
-func (s *Service) Login(ctx context.Context, ip, login, password string, c Client) (User, string, error) {
+// Login checks a login and password from client ip, and the Two-factor code of a User who has it ("" for none given), then
+// starts a session for c. Errors: ErrInvalidCredentials, ErrCodeRequired, ErrCodeInvalid, *RateLimitedError, ErrBusy.
+func (s *Service) Login(ctx context.Context, ip, login, password, code string, c Client) (User, string, error) {
 	if len(login) > MaxLoginLen || len(password) > MaxPasswordLen {
 		return User{}, "", ErrInvalidCredentials
 	}
@@ -200,6 +212,15 @@ func (s *Service) Login(ctx context.Context, ip, login, password string, c Clien
 	}
 	if !ok || u.PasswordHash == "" || u.DisabledAt != 0 { // a disabled User learns nothing more than a wrong password
 		return User{}, "", ErrInvalidCredentials
+	}
+	if u.TwoFactor {
+		if code == "" {
+			release() // the password was right: asking for the code is not a failure
+			return User{}, "", ErrCodeRequired
+		}
+		if err := s.spendCode(ctx, u, code); err != nil {
+			return User{}, "", err // a wrong code keeps counting as a failed login
+		}
 	}
 	release()
 	tok, err := s.startSession(ctx, u, c, u.PasswordHash)
@@ -258,20 +279,28 @@ func expired(sess store.Session, now time.Time) bool {
 }
 
 // startSession opens a session of u. passwordHash is the one the login was checked against, "" without password:
-// store.ErrNotFound when it changed since, or when u was disabled.
+// store.ErrNotFound when it changed since, or when u was disabled. *RateLimitedError past loginsPerUser.
 func (s *Service) startSession(ctx context.Context, u User, c Client, passwordHash string) (string, error) {
 	tok, err := newToken()
 	if err != nil {
 		return "", err
 	}
 	now := s.now()
+	wait, release := s.opened.reserve(now, limitedKey{key: u.ID, max: loginsPerUser})
+	if wait > 0 {
+		return "", &RateLimitedError{RetryAfter: wait}
+	}
 	old, lifetime := SessionID(c.OldToken), AbsoluteTimeout
 	if c.DeviceName != "" {
 		lifetime = AppAbsoluteTimeout
 	}
 	err = s.st.CreateSession(ctx, store.Session{TokenHash: hashToken(tok), UserID: u.ID, CreatedAt: now.Unix(),
 		LastSeenAt: now.Unix(), ExpiresAt: now.Add(lifetime).Unix(), UserAgent: userAgent(ctx), DeviceName: c.DeviceName}, old, passwordHash)
-	return tok, err
+	if err != nil {
+		release()
+		return "", err
+	}
+	return tok, nil
 }
 
 // InvitationStatus is the state of an invitation.

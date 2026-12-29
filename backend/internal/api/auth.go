@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -21,11 +22,17 @@ func authError(err error) (int, Error, error) {
 	var rl *auth.RateLimitedError
 	switch {
 	case errors.As(err, &rl):
-		return http.StatusTooManyRequests, Error{Code: "rate_limited", Message: "too many failed logins"}, nil
+		return http.StatusTooManyRequests, Error{Code: "rate_limited", Message: "too many logins, try again later"}, nil
 	case errors.Is(err, auth.ErrBusy):
 		return http.StatusServiceUnavailable, Error{Code: "server_busy", Message: "too many logins at once, try again in a moment"}, nil
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return http.StatusUnauthorized, Error{Code: "invalid_credentials", Message: "wrong login or password"}, nil
+	case errors.Is(err, auth.ErrCodeRequired): // not 401: fail2ban counts those, and nothing was wrong
+		return http.StatusForbidden, Error{Code: "code_required", Message: "send the two-factor code too"}, nil
+	case errors.Is(err, auth.ErrCodeInvalid):
+		return http.StatusUnauthorized, Error{Code: "code_invalid", Message: "wrong or already used two-factor code"}, nil
+	case errors.Is(err, auth.ErrTwoFactorState):
+		return http.StatusConflict, Error{Code: "conflict", Message: "two-factor is not in the state this needs"}, nil
 	case errors.Is(err, auth.ErrLoginTaken):
 		return http.StatusConflict, Error{Code: "login_taken", Message: "this login is taken"}, nil
 	case errors.Is(err, auth.ErrInvitationRequired):
@@ -76,13 +83,15 @@ func (s Server) Register(ctx context.Context, req RegisterRequestObject) (Regist
 // Login checks a password and starts a session.
 func (s Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
 	_, r := rawHTTP(ctx)
-	u, tok, err := s.auth.Login(ctx, s.clientIP(r), req.Body.Login, req.Body.Password, auth.Client{OldToken: s.cookieValue(ctx, SessionCookie)})
+	u, tok, err := s.auth.Login(ctx, s.clientIP(r), req.Body.Login, req.Body.Password, deref(req.Body.Code), auth.Client{OldToken: s.cookieValue(ctx, SessionCookie)})
 	if err != nil {
 		retryAfter(ctx, err)
 		code, body, err := authError(err)
+		s.loginRefused(r, body.Code)
 		return LogindefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
 	s.setSession(ctx, tok)
+	s.sessionOpened(ctx, u, browserName(r.UserAgent()))
 	return Login200JSONResponse(userJSON(u)), nil
 }
 
@@ -100,15 +109,31 @@ func appClient(ctx context.Context, deviceName string) auth.Client {
 	return auth.Client{OldToken: old, DeviceName: strings.TrimSpace(deviceName)}
 }
 
+// loginRefused leaves a trace of a failed login: never what was typed, a password often ends up in the login field.
+func (s Server) loginRefused(r *http.Request, code string) {
+	slog.WarnContext(r.Context(), "login refused", "path", r.URL.Path, "ip", s.clientIP(r), "code", code)
+}
+
+// sessionOpened logs a login and tells u of it, wherever they receive alerts.
+func (s Server) sessionOpened(ctx context.Context, u auth.User, deviceName string) {
+	_, r := rawHTTP(ctx)
+	slog.InfoContext(ctx, "logged in", "path", r.URL.Path, "ip", s.clientIP(r), "user", u.ID)
+	if s.notify != nil {
+		s.notify.AppSessionOpened(ctx, u.ID, deviceName)
+	}
+}
+
 // AppLogin checks a password and starts an App session.
 func (s Server) AppLogin(ctx context.Context, req AppLoginRequestObject) (AppLoginResponseObject, error) {
 	_, r := rawHTTP(ctx)
-	u, tok, err := s.auth.Login(ctx, s.clientIP(r), req.Body.Login, req.Body.Password, appClient(ctx, req.Body.DeviceName))
+	u, tok, err := s.auth.Login(ctx, s.clientIP(r), req.Body.Login, req.Body.Password, deref(req.Body.Code), appClient(ctx, req.Body.DeviceName))
 	if err != nil {
 		retryAfter(ctx, err)
 		code, body, err := authError(err)
+		s.loginRefused(r, body.Code)
 		return AppLogindefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	s.sessionOpened(ctx, u, req.Body.DeviceName)
 	return AppLogin200JSONResponse{Token: tok, User: userJSON(u)}, nil
 }
 
@@ -128,9 +153,11 @@ func (s Server) AppRegister(ctx context.Context, req AppRegisterRequestObject) (
 func (s Server) AppOidcLogin(ctx context.Context, req AppOidcLoginRequestObject) (AppOidcLoginResponseObject, error) {
 	u, tok, err := s.auth.AppOIDCLogin(ctx, req.Body.Code, req.Body.Verifier, appClient(ctx, req.Body.DeviceName))
 	if err != nil {
+		retryAfter(ctx, err)
 		code, body, err := authError(err)
 		return AppOidcLogindefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
+	s.sessionOpened(ctx, u, req.Body.DeviceName)
 	return AppOidcLogin200JSONResponse{Token: tok, User: userJSON(u)}, nil
 }
 
@@ -253,7 +280,7 @@ func (s Server) OidcCallback(ctx context.Context, req OidcCallbackRequestObject)
 		}
 		return redirect("/login?error=oidc_failed"), nil
 	}
-	_, tok, linking, err := s.auth.OIDCFinish(ctx, browserState, deref(req.Params.State), deref(req.Params.Code), s.cookieValue(ctx, SessionCookie))
+	u, tok, linking, err := s.auth.OIDCFinish(ctx, browserState, deref(req.Params.State), deref(req.Params.Code), s.cookieValue(ctx, SessionCookie))
 	// a link flow comes back to the security settings it started from, a login flow to the login screen
 	fail := func(code string) OidcCallback302Response {
 		if app {
@@ -265,7 +292,10 @@ func (s Server) OidcCallback(ctx context.Context, req OidcCallbackRequestObject)
 		return redirect("/login?error=" + code)
 	}
 	_, r := rawHTTP(ctx)
+	var limited *auth.RateLimitedError
 	switch {
+	case errors.As(err, &limited):
+		return fail("rate_limited"), nil
 	case errors.Is(err, auth.ErrOIDCAlreadyLinked):
 		return fail("oidc_already_linked"), nil
 	case errors.Is(err, auth.ErrOIDCNoAccount):
@@ -288,6 +318,7 @@ func (s Server) OidcCallback(ctx context.Context, req OidcCallbackRequestObject)
 	if linking {
 		return redirect("/settings/security?linked=1"), nil
 	}
+	s.sessionOpened(ctx, u, browserName(r.UserAgent()))
 	return redirect("/"), nil
 }
 

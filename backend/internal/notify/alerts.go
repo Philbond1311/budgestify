@@ -31,7 +31,11 @@ const (
 	// KindConnectionMap: an account at the bank waits to be told where it goes. Its text differs from the other
 	// connection alerts, and its key follows the accounts that wait, not the day (#142).
 	KindConnectionMap Kind = "connection_attention_map"
-	KindTest          Kind = "test"
+	// KindPasswordReset: an Admin made a link that changes the User's password. Sent like KindAppSession.
+	KindPasswordReset Kind = "password_reset_created"
+	// KindAppSession: a browser or a native app logged in as the User. Sent at once, at any hour, whatever the preferences.
+	KindAppSession Kind = "app_session_opened"
+	KindTest       Kind = "test"
 	// KindSummary replaces more than MaxAlertsPerSweep alerts of one sweep.
 	KindSummary Kind = "summary"
 )

@@ -183,16 +183,16 @@ func serve() error {
 	}
 	slog.Info("database ready", "schema_version", v)
 
-	authSvc := auth.New(st, auth.Options{OIDC: auth.OIDCConfig{
+	box, err := sealingBox(ctx, cfg, st)
+	if err != nil {
+		return err
+	}
+	authSvc := auth.New(st, auth.Options{Box: box, RequireTwoFactor: cfg.RequireTwoFactor, OIDC: auth.OIDCConfig{
 		Issuer: cfg.OIDC.Issuer, ClientID: cfg.OIDC.ClientID, ClientSecret: cfg.OIDC.ClientSecret,
 		RedirectURL: cfg.OIDC.RedirectURL, AutoCreate: cfg.OIDC.AutoCreate},
 		OnUserCreate: ledger.SeedPersonalCategories})
 	go purgeLoop(ctx, authSvc)
 	led := ledger.New(st, ledger.Options{Zone: cfg.Timezone})
-	box, err := sealingBox(ctx, cfg, st)
-	if err != nil {
-		return err
-	}
 	private, err := notify.ParseOrigins(cfg.OutboundPrivate)
 	if err != nil {
 		return fmt.Errorf("BUDGESTIFY_OUTBOUND_PRIVATE_HOSTS: %w", err)
@@ -221,6 +221,7 @@ func serve() error {
 		return err
 	}
 	// deferred after st.Close, so it runs first: shutdown waits for a running sweep before closing the store
+	defer notifySvc.Wait()
 	// loops stop with the server, also when ListenAndServe fails; deferred after st.Close, so they finish
 	// (Wait) before the store closes
 	loopCtx, cancelLoops := context.WithCancel(ctx)
@@ -393,7 +394,7 @@ func sweep(ctx context.Context, n *notify.Service) {
 	}
 }
 
-// sealingBox opens the key that seals secrets at rest (bank access tokens, channel tokens), from the configured
+// sealingBox opens the key that seals secrets at rest (bank access tokens, channel tokens, Two-factor secrets), from the configured
 // source or a key file generated next to the database (ADR 0008, 0009); its origin is logged, never the key. A
 // missing generated key fails startup when something is already sealed with it.
 func sealingBox(ctx context.Context, cfg config.Config, st *store.Store) (*secretbox.Box, error) {
@@ -407,6 +408,11 @@ func sealingBox(ctx context.Context, cfg config.Config, st *store.Store) (*secre
 	}
 	if !keep {
 		if keep, err = st.HasNotificationSecrets(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if !keep {
+		if keep, err = st.HasTwoFactorSecrets(ctx); err != nil {
 			return nil, err
 		}
 	}

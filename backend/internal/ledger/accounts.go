@@ -56,7 +56,8 @@ type Account struct {
 	OpeningBalance    money.Amount      // in the Account's currency, which never changes
 	// BankUpdatedAt is the last successful sync of the bank that feeds the Account (zero: none), set with the Balance.
 	BankUpdatedAt time.Time
-	// Balance is the opening balance plus the Transactions the reader sees, up to today; only AccountsWithBalance
+	// Balance is the opening balance plus the Transactions the reader sees, up to today, plus the pending lines the bank
+	// already counts (CountedPending); only AccountsWithBalance
 	// and AccountWithBalance fill it (elsewhere it equals the opening balance).
 	Balance money.Amount
 	// BalanceIncomplete: the lines add up to more than an amount can hold, Balance is zero.
@@ -268,6 +269,7 @@ func (s *Service) withBalances(ctx context.Context, sc scope, actor string, rows
 		byDay[day] = append(byDay[day], r.ID)
 	}
 	bal := make(map[string]store.BalanceRow, len(rows))
+	pending := map[string]money.Amount{}
 	for day, ids := range byDay {
 		bs, err := sc.l.AccountBalancesFor(ctx, actor, sc.householdIDs(), ids, day)
 		if err != nil {
@@ -275,6 +277,13 @@ func (s *Service) withBalances(ctx context.Context, sc scope, actor string, rows
 		}
 		for _, b := range bs {
 			bal[b.AccountID] = b
+		}
+		counted, err := CountedPending(ctx, sc.l, ids, day, s.now())
+		if err != nil {
+			return nil, err
+		}
+		for id, c := range counted {
+			pending[id] = c
 		}
 	}
 	all := make([]string, len(rows))
@@ -293,9 +302,14 @@ func (s *Service) withBalances(ctx context.Context, sc scope, actor string, rows
 		}
 		if m, err := money.New(bal[r.ID].Minor, r.Currency); err == nil {
 			out[i].Balance, out[i].BalanceIncomplete = m, bal[r.ID].Overflow
+			if p, ok := pending[r.ID]; ok && !bal[r.ID].Overflow {
+				if with, err := m.Add(p); err == nil {
+					out[i].Balance = with
+				}
+			}
 		}
 	}
-	return out, s.bankInfos(ctx, sc, out)
+	return out, s.bankInfos(ctx, sc, out, pending)
 }
 
 // manageAccount reads an Account actor may change: their own, or a joint one of a Household they administer.

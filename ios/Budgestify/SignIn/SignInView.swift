@@ -10,13 +10,16 @@ struct SignInView: View {
     @Environment(\.webAuthenticationSession) private var loginBrowser
     @State private var login = ""
     @State private var password = ""
+    /// Asked once the password was right, for a User with Two-factor.
+    @State private var isCodeAsked = false
+    @State private var code = ""
     @State private var hasSSO = false
     @State private var isWorking = false
     @State private var failure: Failure?
     @FocusState private var focus: Field?
 
-    private enum Field { case login, password }
-    private var canSignIn: Bool { !login.isEmpty && !password.isEmpty && !isWorking }
+    private enum Field { case login, password, code }
+    private var canSignIn: Bool { !login.isEmpty && !password.isEmpty && !(isCodeAsked && code.isEmpty) && !isWorking }
 
     var body: some View {
         SignInColumn {
@@ -43,6 +46,7 @@ struct SignInView: View {
                         .submitLabel(.next)
                         .focused($focus, equals: .login)
                         .onSubmit { focus = .password }
+                        .onChange(of: login) { isCodeAsked = false }
                 }
                 NamedField(name: .authFieldPassword) {
                     SecureField(text: $password, prompt: Text(verbatim: "")) { Text(.authFieldPassword) }
@@ -50,6 +54,17 @@ struct SignInView: View {
                         .submitLabel(.go)
                         .focused($focus, equals: .password)
                         .onSubmit { if canSignIn { signIn() } }
+                }
+                if isCodeAsked {
+                    NamedField(name: .authFieldCode) {
+                        TextField(text: $code, prompt: Text(verbatim: "")) { Text(.authFieldCode) }
+                            .textContentType(.oneTimeCode)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .focused($focus, equals: .code)
+                            .onSubmit { if canSignIn { signIn() } }
+                    }
                 }
             }
             EncryptionWarning(address: server)
@@ -86,7 +101,18 @@ struct SignInView: View {
     }
 
     private func signIn() {
-        run { try await session.signIn(to: server, login: login, password: password) }
+        run {
+            do {
+                try await session.signIn(to: server, login: login, password: password, code: isCodeAsked ? code : nil)
+            } catch let error as Failure {
+                code = ""
+                if case .refused(let refusal) = error, refusal.code == "code_required" {
+                    isCodeAsked = true
+                    focus = .code
+                }
+                throw error
+            }
+        }
     }
 
     private func signInWithSSO() {

@@ -1143,6 +1143,81 @@ extension Components {
                 case deviceName
             }
         }
+        /// - Remark: Generated from `#/components/schemas/TwoFactor`.
+        public struct TwoFactor: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/enabled`.
+            public var enabled: Swift.Bool
+            /// This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            /// security settings answers 403 `two_factor_required`.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/required`.
+            public var required: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/TwoFactor/recoveryCodesLeft`.
+            public var recoveryCodesLeft: Swift.Int
+            /// Creates a new `TwoFactor`.
+            ///
+            /// - Parameters:
+            ///   - enabled:
+            ///   - required: This server asks it of every User who has a password. Until they turn it on, every call but those of their
+            ///   - recoveryCodesLeft:
+            public init(
+                enabled: Swift.Bool,
+                required: Swift.Bool,
+                recoveryCodesLeft: Swift.Int
+            ) {
+                self.enabled = enabled
+                self.required = required
+                self.recoveryCodesLeft = recoveryCodesLeft
+            }
+            public enum CodingKeys: String, CodingKey {
+                case enabled
+                case required
+                case recoveryCodesLeft
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TwoFactorSecret`.
+        public struct TwoFactorSecret: Codable, Hashable, Sendable {
+            /// To type in an authenticator app (base32).
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactorSecret/secret`.
+            public var secret: Swift.String
+            /// The same as an otpauth address, to show as a QR code.
+            ///
+            /// - Remark: Generated from `#/components/schemas/TwoFactorSecret/uri`.
+            public var uri: Swift.String
+            /// Creates a new `TwoFactorSecret`.
+            ///
+            /// - Parameters:
+            ///   - secret: To type in an authenticator app (base32).
+            ///   - uri: The same as an otpauth address, to show as a QR code.
+            public init(
+                secret: Swift.String,
+                uri: Swift.String
+            ) {
+                self.secret = secret
+                self.uri = uri
+            }
+            public enum CodingKeys: String, CodingKey {
+                case secret
+                case uri
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RecoveryCodes`.
+        public struct RecoveryCodes: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RecoveryCodes/codes`.
+            public var codes: [Swift.String]
+            /// Creates a new `RecoveryCodes`.
+            ///
+            /// - Parameters:
+            ///   - codes:
+            public init(codes: [Swift.String]) {
+                self.codes = codes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case codes
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/LinkedIdentity`.
         public struct LinkedIdentity: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/LinkedIdentity/id`.
@@ -1284,21 +1359,29 @@ extension Components {
             public var login: Swift.String
             /// - Remark: Generated from `#/components/schemas/LoginRequest/password`.
             public var password: Swift.String
+            /// The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LoginRequest/code`.
+            public var code: Swift.String?
             /// Creates a new `LoginRequest`.
             ///
             /// - Parameters:
             ///   - login:
             ///   - password:
+            ///   - code: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
             public init(
                 login: Swift.String,
-                password: Swift.String
+                password: Swift.String,
+                code: Swift.String? = nil
             ) {
                 self.login = login
                 self.password = password
+                self.code = code
             }
             public enum CodingKeys: String, CodingKey {
                 case login
                 case password
+                case code
             }
         }
         /// - Remark: Generated from `#/components/schemas/AppLoginRequest`.
@@ -1307,6 +1390,10 @@ extension Components {
             public var login: Swift.String
             /// - Remark: Generated from `#/components/schemas/AppLoginRequest/password`.
             public var password: Swift.String
+            /// The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AppLoginRequest/code`.
+            public var code: Swift.String?
             /// - Remark: Generated from `#/components/schemas/AppLoginRequest/deviceName`.
             public var deviceName: Components.Schemas.DeviceName
             /// Creates a new `AppLoginRequest`.
@@ -1314,19 +1401,23 @@ extension Components {
             /// - Parameters:
             ///   - login:
             ///   - password:
+            ///   - code: The authenticator app's code, or a Recovery code; needed when the User has Two-factor.
             ///   - deviceName:
             public init(
                 login: Swift.String,
                 password: Swift.String,
+                code: Swift.String? = nil,
                 deviceName: Components.Schemas.DeviceName
             ) {
                 self.login = login
                 self.password = password
+                self.code = code
                 self.deviceName = deviceName
             }
             public enum CodingKeys: String, CodingKey {
                 case login
                 case password
+                case code
                 case deviceName
             }
         }
@@ -2511,7 +2602,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Account/openingBalance`.
             public var openingBalance: Components.Schemas.Money
             /// The balance today, in the Account's currency: the opening balance plus the live Transactions the reader
-            /// sees. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
+            /// sees, plus the pending lines the bank's own balance already counts. For an investment Account with a buy, sale or split, the value of its Positions instead (zero once
             /// everything is sold), as in the Net worth.
             ///
             ///
@@ -2534,7 +2625,7 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/Account/bankBalanceAsOf`.
             public var bankBalanceAsOf: Foundation.Date?
-            /// The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+            /// The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
             /// agrees with the bank. A short one is only timing between the bank's balance and the posted lines.
             ///
             ///
@@ -2554,7 +2645,9 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/Account/historyLoading`.
             public var historyLoading: Swift.Bool?
             /// True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
-            /// UI flags it and offers the align action. Never true for a loan. Present with `bankBalance`.
+            /// UI flags it and offers the align action. Never true for a loan, nor while a payment not posted on both sides
+            /// yet explains the difference (`alignOpeningBalance` is then the current opening balance). Present with
+            /// `bankBalance`.
             ///
             ///
             /// - Remark: Generated from `#/components/schemas/Account/driftPersistent`.
@@ -2592,7 +2685,7 @@ extension Components {
             ///   - balanceIncomplete: True when `balance` is partial: a Position of the investment Account has no Price or exchange rate, or the
             ///   - bankBalance: What the bank reported at the last sync (ADR 0018), in the Account's sign (a card's debt is negative).
             ///   - bankBalanceAsOf: When the bank says `bankBalance` is from (the sync time when it does not say).
-            ///   - drift: The balance of every live line minus `bankBalance`; present with `bankBalance`. Zero when the Account
+            ///   - drift: The balance of every live line, and of the pending ones the bank counts, minus `bankBalance`; present with `bankBalance`. Zero when the Account
             ///   - alignOpeningBalance: The opening balance the align action would set (the bank balance minus the live lines, leaving out
             ///   - historyLoading: True when the bank was still loading the Account's history at the last sync: `driftPersistent` is then
             ///   - driftPersistent: True when `drift` is non-zero, has lasted at least two syncs and was first seen over 24 hours ago; the
@@ -6480,6 +6573,17 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/LeftToLive/together`.
             public var together: [Components.Schemas.ForecastTotals]?
+            /// What amounts in other currencies came to, by currency and in that currency, before they were converted into
+            /// the figures (`together` in the personal view, else `totals`). In the personal view, a Household whose Reference currency is
+            /// another one counts as a whole.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/LeftToLive/converted`.
+            public var converted: [Components.Schemas.ForecastTotals]?
+            /// What has no exchange rate, by currency and in that currency. It is counted in no figure.
+            ///
+            /// - Remark: Generated from `#/components/schemas/LeftToLive/unconverted`.
+            public var unconverted: [Components.Schemas.ForecastTotals]?
             /// Creates a new `LeftToLive`.
             ///
             /// - Parameters:
@@ -6487,22 +6591,30 @@ extension Components {
             ///   - totals: By currency code.
             ///   - parts: Personal view only: the User's part of each of their Households, their share of its Shared charges, incomes
             ///   - together: Personal view only, `totals` with every part added.
+            ///   - converted: What amounts in other currencies came to, by currency and in that currency, before they were converted into
+            ///   - unconverted: What has no exchange rate, by currency and in that currency. It is counted in no figure.
             public init(
                 month: Swift.String,
                 totals: [Components.Schemas.ForecastTotals],
                 parts: [Components.Schemas.HouseholdPart]? = nil,
-                together: [Components.Schemas.ForecastTotals]? = nil
+                together: [Components.Schemas.ForecastTotals]? = nil,
+                converted: [Components.Schemas.ForecastTotals]? = nil,
+                unconverted: [Components.Schemas.ForecastTotals]? = nil
             ) {
                 self.month = month
                 self.totals = totals
                 self.parts = parts
                 self.together = together
+                self.converted = converted
+                self.unconverted = unconverted
             }
             public enum CodingKeys: String, CodingKey {
                 case month
                 case totals
                 case parts
                 case together
+                case converted
+                case unconverted
             }
         }
         /// - Remark: Generated from `#/components/schemas/HouseholdPart`.
@@ -7289,6 +7401,8 @@ extension Components {
             public var amount: Components.Schemas.Money
             /// - Remark: Generated from `#/components/schemas/Operation/fees`.
             public var fees: Components.Schemas.Money
+            /// The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions.
+            ///
             /// - Remark: Generated from `#/components/schemas/Operation/externalId`.
             public var externalId: Swift.String?
             /// Creates a new `Operation`.
@@ -7304,7 +7418,7 @@ extension Components {
             ///   - price:
             ///   - amount:
             ///   - fees:
-            ///   - externalId:
+            ///   - externalId: The bank's id of an Operation it reported. Such an Operation can only be read, and never counts for Positions.
             public init(
                 id: Swift.String,
                 accountId: Swift.String,
@@ -7932,6 +8046,49 @@ extension Components {
                 case gain
                 case simpleReturn
                 case incomplete
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/GainPoint`.
+        public struct GainPoint: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/GainPoint/date`.
+            public var date: Components.Schemas.Date
+            /// - Remark: Generated from `#/components/schemas/GainPoint/value`.
+            public var value: Components.Schemas.Money
+            /// - Remark: Generated from `#/components/schemas/GainPoint/cost`.
+            public var cost: Components.Schemas.Money
+            /// - Remark: Generated from `#/components/schemas/GainPoint/gain`.
+            public var gain: Components.Schemas.Money
+            /// `gain` over `cost` ("0.0834"), absent without a cost.
+            ///
+            /// - Remark: Generated from `#/components/schemas/GainPoint/simpleReturn`.
+            public var simpleReturn: Swift.String?
+            /// Creates a new `GainPoint`.
+            ///
+            /// - Parameters:
+            ///   - date:
+            ///   - value:
+            ///   - cost:
+            ///   - gain:
+            ///   - simpleReturn: `gain` over `cost` ("0.0834"), absent without a cost.
+            public init(
+                date: Components.Schemas.Date,
+                value: Components.Schemas.Money,
+                cost: Components.Schemas.Money,
+                gain: Components.Schemas.Money,
+                simpleReturn: Swift.String? = nil
+            ) {
+                self.date = date
+                self.value = value
+                self.cost = cost
+                self.gain = gain
+                self.simpleReturn = simpleReturn
+            }
+            public enum CodingKeys: String, CodingKey {
+                case date
+                case value
+                case cost
+                case gain
+                case simpleReturn
             }
         }
         /// - Remark: Generated from `#/components/schemas/RoomSubtype`.

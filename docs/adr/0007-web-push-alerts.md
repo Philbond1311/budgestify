@@ -97,3 +97,10 @@ relay needs a template for the new kind (0009): without one it rejects the alert
 A Cap is not near either when its category cost the same, within 5 %, in each of the three months before: a bill paid
 from a personal Account while its Recurring charge is planned in the Household has no planned charge in that tree. The
 home page and the `cap_near` alert share the rule. A Cap that is over is always said.
+
+## Addendum (2026-12-27): a new App session (#6)
+An App session lasts up to a year (0023), so its User is told when one opens: kind `app_session_opened`, with the device's name
+and the time in their own time zone. It is sent by the login itself, not by the sweep: at once, at any hour, and with no
+preference to turn it off. The login does not wait for it. It opens the sessions under Security. Registering from an app sends
+nothing, since the User has just been made. The device names itself, so the name is reduced to one printable line. The push relay
+needs a template for the new kind (0009).

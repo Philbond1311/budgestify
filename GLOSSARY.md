@@ -8,6 +8,8 @@ Domain language for Budgestify. No implementation details here.
 | **Admin** | A User who manages the server: invites new Users. The first User is admin. | superuser, root |
 | **App session** | What a native app keeps after a login on one device: its own token, which the User can end from their sessions without touching the others. A browser has a cookie session instead. | API key, device token |
 | **Linked identity** | An identity of the server's OIDC provider that logs in as a User, besides or instead of their password. The User sees and removes theirs. | linked account, SSO account |
+| **Two-factor** | A second proof asked with the password: the 6-digit code of an authenticator app. An OIDC login does not ask for it, the provider has its own. | 2FA, OTP |
+| **Recovery code** | A single-use code that replaces the authenticator app's when the device is lost. Shown once, when Two-factor is turned on. | backup code |
 | **Invitation** | A single-use, expiring token an Admin gives someone so they can register. | invite code |
 | **Household** | A group of Members sharing a budget. A trip with friends is also a Household (a **Trip**). | house, group |
 | **Member** | A User within a given Household, or a Guest of a Trip. | participant |
@@ -38,9 +40,9 @@ Domain language for Budgestify. No implementation details here.
 | **Savings** | A month's income minus spending (Transfers excluded), for the Household's Shared lines or for one Member: their share of Shared lines plus, for themselves only, their own private lines. Negative when spending is higher. Not Left to live: no Monthly-equivalent amounts. | — |
 | **Savings rate** | Savings divided by income for a month. Empty when income is zero. | — |
 | **Planned vs actual** | A month's Due items of Recurring charges and Caps set against the Transactions that happened, per category. | budget vs actual |
-| **Reference currency** | The currency a Household aggregates in. | base currency |
+| **Reference currency** | The currency a Household aggregates in, and a User their personal budget and Net worth: the one of their profile, else their oldest home's, else that of most of their Accounts. | base currency |
 | **Exchange rate** | Units of one currency per unit of another on a date, an exact decimal, from the Bank of Canada (CAD pairs) or the ECB (EUR pairs), or crossed through CAD or EUR. A weekend or holiday takes the latest earlier one. Converts a line into the Reference currency. | fx rate (in UI and docs) |
-| **Forced rate** | An exchange rate a Household admin sets by hand for one currency into the Reference currency; it overrides the automatic ones for every date. | manual rate, override |
+| **Forced rate** | An exchange rate a Household admin sets by hand for one currency into the Household's Reference currency; it overrides the automatic ones for every date. | manual rate, override |
 | **Account** | A bank account, card, savings, loan or investment account, with its own currency. Owned by a User or a Household (joint). | — |
 | **Category** | A label classifying Transactions, nested to any depth. Belongs to a Household, or to a User for lines outside any Household. Seeded defaults keep a stable key and are shown in the UI language until a User renames them. | — |
 | **Tag** | A free-form label on a Transaction, several per line. | label |
@@ -66,11 +68,12 @@ Domain language for Budgestify. No implementation details here.
 | **Bank connection** | A User's link to one bank login through an aggregator Connector. Each of its bank accounts is mapped to an Account, or ignored; its Transactions are imported from then on. | item, link |
 | **Bank balance** | What the bank says an Account holds (or owes) at a sync, reported by the Connector for the Account's bank account; stored per Account in its own sign (a card's debt is negative). Not a Transaction. Never an investment Account's value. | statement balance, synced balance |
 | **Anchoring** | Setting an Account's opening balance so that its balance equals the Bank balance: opening balance = Bank balance minus the sum of its live Transactions (hand-typed ones of the last 2 days are left out: the bank may not have posted them yet). Done automatically once, when a never-anchored Account with a zero opening balance has its provider's history complete and the same figure at two consecutive syncs (never a loan); afterwards only by the explicit "Align with the bank's balance" action. Recorded in the History. | reconciliation, sync balance |
-| **Drift** | Account balance minus Bank balance. Zero when the Account agrees with the bank; a short one is only timing between the bank's balance and the posted Transactions. Flagged when non-zero for at least two syncs and a day (never for a loan). | discrepancy, gap |
+| **Drift** | Account balance minus Bank balance. The Account balance includes the pending lines the Bank balance already counts. Zero when the Account agrees with the bank; a short one is only timing between the bank's balance and the posted Transactions. Flagged when non-zero for at least two syncs and a day (never for a loan, nor while a payment between two Accounts that is not posted on both sides yet explains it). | discrepancy, gap |
 | **Position** | A holding of one security in an investment Account (quantity, cost basis). | — |
 | **Net worth** | Assets + investments − liabilities, tracked over time. | — |
 | **Security** | Something that can be held in an investment Account and has a price: a stock, ETF, fund, cryptocurrency or cash. Has a symbol, a name and one currency. Belongs to the User or the Household whose Accounts hold it. | ticker, asset, instrument |
 | **Operation** | A dated event on an investment Account: buy, sell, dividend, interest, fee, contribution, withdrawal or split. Positions come from Operations, never the other way round. | trade, order |
+| **Reported Operation** | An Operation a Connector told of an Account it feeds. It can only be read and never counts for Positions; it tells what they were in the past. | movement, synced trade |
 | **Holdings snapshot** | What a Connector reports an investment Account holds at one moment: each Security with its quantity, its cost and the Connector's price and the date of that price. A new snapshot replaces the previous one. | portfolio sync, holdings import |
 | **Positions source** | Where an investment Account's Positions come from: its Operations (default), or its Bank connection's Holdings snapshots ("from the Connector"). Never both: Operations that would change Positions are refused on an Account fed by a Connector. | mode |
 | **Cost basis** | What a Position cost to build, fees included, at average cost: a sale removes its share of it proportionally. | book value |
