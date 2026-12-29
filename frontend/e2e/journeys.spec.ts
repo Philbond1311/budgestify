@@ -331,6 +331,50 @@ test('an archived Household stays readable, and only its admin brings it back', 
 	await expect(bringBack).toHaveCount(0);
 });
 
+test('a rule shares by category, and a leg of a Transfer takes a note', async ({
+	world: { ann, joint, household, category }
+}) => {
+	const wallet = await ann.call<{ id: string }>('POST', '/accounts', {
+		name: 'Wallet',
+		type: 'cash',
+		currency: 'CAD',
+		openingBalance: { minor: '0', currency: 'CAD' }
+	});
+	const own = await ann.call<{ id: string }>('POST', '/categories', { name: 'Market runs' });
+	await ann.open('/settings/rules');
+	await ann.page.getByRole('button', { name: 'New rule' }).first().click();
+	await ann.page.getByLabel('The category is').selectOption(own.id);
+	// the only Household there is comes by itself; the line then goes in one of its categories
+	await expect(ann.page.getByLabel('Sharing')).toHaveValue(household);
+	await ann.page.getByLabel('Then set the category').selectOption(await category('groceries'));
+	await ann.page.getByRole('button', { name: 'Create' }).click();
+	await expect(ann.page.getByText('the category is Market runs')).toBeVisible();
+	const amount = { minor: '-1200', currency: 'CAD' };
+	const line = await ann.call<{ shared: boolean }>('POST', '/transactions', {
+		accountId: wallet.id,
+		amount,
+		date: today,
+		description: 'Apples',
+		categoryId: own.id
+	});
+	expect(line.shared).toBe(true);
+
+	const { out } = await ann.call<{ out: { id: string } }>('POST', '/transfers', {
+		fromAccountId: wallet.id,
+		toAccountId: joint,
+		amount: { minor: '5000', currency: 'CAD' },
+		date: today,
+		description: 'Top-up'
+	});
+	await ann.open(`/transactions/${out.id}`);
+	await ann.page.getByLabel('Note').fill('for the trip');
+	await ann.page.getByLabel('Tags').first().fill('trip');
+	await ann.page.getByRole('button', { name: 'Save' }).click();
+	await expect(ann.page.getByRole('link', { name: 'Only lines tagged trip' })).toBeVisible();
+	const leg = await ann.call<{ note: string }>('GET', `/transactions/${out.id}`);
+	expect(leg.note).toBe('for the trip');
+});
+
 test('a tag in the list filters the lines', async ({ world: { ann, joint, household } }) => {
 	const line = (description: string) =>
 		ann.call<{ id: string }>('POST', '/transactions', {

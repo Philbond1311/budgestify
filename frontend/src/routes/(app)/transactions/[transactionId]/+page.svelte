@@ -8,6 +8,7 @@
 	import FormError from '#lib/components/app/form-error.svelte';
 	import HistoryList from '#lib/components/app/history-list.svelte';
 	import LinkTransfer from '#lib/components/app/link-transfer.svelte';
+	import LegNotes from '#lib/components/app/leg-notes.svelte';
 	import SharingOverride from '#lib/components/app/sharing-override.svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -298,6 +299,9 @@
 								amount: formatMoney(minorOf(tx.amount), tx.amount.currency)
 							})}
 						</p>
+						{#key tx.id}
+							<LegNotes leg={tx} onsaved={() => void load(params.transactionId, () => false)} />
+						{/key}
 					{:else}
 						{#if automatic}
 							<div

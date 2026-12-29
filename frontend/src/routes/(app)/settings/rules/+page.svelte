@@ -138,6 +138,10 @@
 		if (r.startsWith) parts.push(t('rules.summary.startsWith', { text: r.startsWith }));
 		if (r.merchantKey)
 			parts.push(t('rules.summary.merchant', { merchant: merchantLabel(r.merchantKey) }));
+		if (r.fromCategoryId)
+			parts.push(
+				t('rules.summary.fromCategory', { category: categoryName.get(r.fromCategoryId) ?? '…' })
+			);
 		if (r.accountId)
 			parts.push(t('rules.summary.account', { account: accountName.get(r.accountId) ?? '…' }));
 		if (r.sign !== 'any') parts.push(t(`rules.summary.${r.sign}`));

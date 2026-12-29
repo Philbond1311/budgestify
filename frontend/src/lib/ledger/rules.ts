@@ -14,7 +14,14 @@ export type RuleSign = components['schemas']['RuleSign'];
 export function hasMerchantRule(
 	rules: Pick<
 		Rule,
-		'merchantKey' | 'sign' | 'contains' | 'startsWith' | 'accountId' | 'amountMin' | 'amountMax'
+		| 'merchantKey'
+		| 'sign'
+		| 'contains'
+		| 'startsWith'
+		| 'accountId'
+		| 'amountMin'
+		| 'amountMax'
+		| 'fromCategoryId'
 	>[],
 	merchantKey: string,
 	sign: 'in' | 'out'
@@ -28,7 +35,8 @@ export function hasMerchantRule(
 			!r.startsWith &&
 			!r.accountId &&
 			!r.amountMin &&
-			!r.amountMax
+			!r.amountMax &&
+			!r.fromCategoryId
 	);
 }
 
@@ -50,6 +58,7 @@ export function hasCondition(r: {
 	sign?: RuleSign;
 	amountMin?: unknown;
 	amountMax?: unknown;
+	fromCategoryId?: string;
 }): boolean {
 	return Boolean(
 		r.contains?.trim() ||
@@ -58,7 +67,8 @@ export function hasCondition(r: {
 		r.accountId ||
 		(r.sign && r.sign !== 'any') ||
 		r.amountMin ||
-		r.amountMax
+		r.amountMax ||
+		r.fromCategoryId
 	);
 }
 
