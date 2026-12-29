@@ -28,7 +28,9 @@ import com.brebond.budgestify.api.models.BankConnection
 import com.brebond.budgestify.api.models.BankConnectionAccount
 import com.brebond.budgestify.api.models.BankConnectionStatus
 import com.brebond.budgestify.api.models.CreateConnectionRequest
-import com.brebond.budgestify.api.models.LinkToken
+import com.brebond.budgestify.api.models.HostedLink
+import com.brebond.budgestify.api.models.HostedLinkOutcome
+import com.brebond.budgestify.api.models.HostedLinkRequest
 import com.brebond.budgestify.api.models.MapAccountsRequest
 import com.brebond.budgestify.app.graph
 import com.brebond.budgestify.session.ApiException
@@ -58,6 +60,7 @@ import com.brebond.budgestify.ui.text
 import com.brebond.budgestify.ui.theme.Hue
 import com.brebond.budgestify.ui.theme.LocalPalette
 import com.brebond.budgestify.ui.wealth.agoInside
+import kotlinx.coroutines.delay
 import java.io.IOException
 
 /** A bank account nobody has said where to put yet. */
@@ -68,7 +71,7 @@ private val BankConnectionAccount.title get() = listOfNotNull(name, mask?.let { 
 private val BankConnection.needsLogin get() = status == BankConnectionStatus.LOGIN_REQUIRED || attention == BankConnection.Attention.LOGIN_REQUIRED
 
 /**
- * The banks the server reads. The bank's own login opens on the server's web page, in the browser: Plaid's Android
+ * The banks the server reads. The bank's own login opens on Plaid's page, in the browser (ADR 0008): Plaid's Android
  * library is proprietary, and a login never passes through this app.
  */
 @Composable
@@ -82,16 +85,56 @@ fun BanksScreen() {
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var away by rememberSaveable { mutableStateOf(false) }
+    // The login on Plaid's page whose end is not known yet.
+    var linking by rememberSaveable { mutableStateOf<String?>(null) }
     val data = load("banks") { it.connections.listConnections() }
+    val openWeb = { page: String -> away = true; CustomTabsIntent.Builder().build().launchUrl(context, "$server/settings/connections$page".toUri()) }
+    // Back from Plaid's page, or only for a moment, to read a code: it is asked again the next time.
+    val finish = { id: String ->
+        var outcome: HostedLinkOutcome? = null
+        act(then = {
+            if (outcome?.finished == true) linking = null
+            if (outcome?.connection != null) act.say(R.string.m_bank_connected)
+        }) { api ->
+            for (attempt in 0..3) {
+                // Plaid may need a moment to know.
+                if (attempt > 0) delay(1_000)
+                outcome = api.connections.finishHostedLink(id)
+                if (outcome?.finished == true) break
+            }
+            val bank = outcome?.connection
+            if (bank != null && bank.accounts.none { it.waiting }) try {
+                api.connections.syncConnection(bank.id)
+            } catch (_: IOException) {
+                // The login is done whatever comes of it: the list says when a bank could not be read.
+            }
+        }
+    }
     LifecycleResumeEffect(Unit) {
         if (away) { away = false; graph.changed() }
+        linking?.let { finish(it) }
         onPauseOrDispose {}
     }
-    val openWeb = { page: String -> away = true; CustomTabsIntent.Builder().build().launchUrl(context, "$server/settings/connections$page".toUri()) }
-    val connect = {
-        var connector: LinkToken.Connector? = null
-        act(then = { if (connector == LinkToken.Connector.FAKE) testing = true else openWeb("") }) { connector = it.connections.createLinkToken().connector }
+    // Links a new bank, or logs in to one again.
+    val login = { id: String? ->
+        var link: HostedLink? = null
+        act(then = {
+            val page = link
+            when {
+                page == null -> openWeb(id?.let { "/$it" }.orEmpty())
+                page.connector == HostedLink.Connector.FAKE -> if (id == null) testing = true else openWeb("/$id")
+                else -> { linking = page.id; CustomTabsIntent.Builder().build().launchUrl(context, page.url.toUri()) }
+            }
+        }) {
+            try {
+                link = it.connections.startHostedLink(HostedLinkRequest(connectionId = id))
+            } catch (e: ApiException) {
+                // A server older than the app has its web page only.
+                if (e.code != "not_found") throw e
+            }
+        }
     }
+    val connect = { login(null) }
     val sync = { bank: BankConnection -> act(R.string.m_bank_synced) { it.connections.syncConnection(bank.id) } }
     val pull = {
         // A bank that waits for its User is not asked, and one that fails does not stop the others.
@@ -127,7 +170,7 @@ fun BanksScreen() {
                     bank.institutionName, subtitle = state, subtitleColor = if (broken) MaterialTheme.colorScheme.error else LocalPalette.current.income, chevron = true, onClick = { managing = bank.id },
                     leading = { MenuTile(if (broken) R.drawable.ic_link_off else R.drawable.ic_account_balance, if (broken) Hue.RED else Hue.GREEN) },
                 )
-                if (bank.needsLogin) MainButton(text(R.string.m_bank_reconnect), { openWeb("/${bank.id}") }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
+                if (bank.needsLogin) MainButton(text(R.string.m_bank_reconnect), { login(bank.id) }, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
                 val known = bank.accounts.filterNot { it.waiting }.mapNotNull { book.account(it.accountId ?: it.sharedAccountId) }
                 known.forEachIndexed { index, account ->
                     RowDivider(if (index == 0) 0.dp else 16.dp)

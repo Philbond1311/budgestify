@@ -32,6 +32,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="budgestify" android:host="auth" />
             </intent-filter>
+            <!-- The end of a bank's login on Plaid's page (ADR 0008): it only brings the app back. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="budgestify" android:host="banks" />
+            </intent-filter>
         </activity>
         <!-- Exported: some home screens start it themselves. -->
         <activity

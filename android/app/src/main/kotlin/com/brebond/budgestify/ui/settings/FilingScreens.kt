@@ -325,7 +325,7 @@ private fun Act.applyRules() {
     }) { result = it.rules.applyCategorisationRules() }
 }
 
-private enum class Part { CATEGORY, ACCOUNT, CURRENCY, SHARE, CHARGE }
+private enum class Part { CATEGORY, FROM_CATEGORY, ACCOUNT, CURRENCY, SHARE, CHARGE }
 
 /** What the form starts from: the [rule] to change, or the [line] a new one is made from. */
 private class Start(val rule: CategorisationRule?, val line: Transaction?, val charges: List<RecurringCharge>)
@@ -366,6 +366,8 @@ private fun RuleForm(route: Route.EditRule, start: Start) {
         mutableStateOf((rule?.amountMin ?: rule?.amountMax ?: line?.amount)?.currency ?: known.household(householdId)?.referenceCurrency ?: known.currency)
     }
     var shareWith by rememberTyped("shareWith") { mutableStateOf(rule?.shareWithHouseholdId) }
+    // The User's own category that shares the line it is given.
+    var fromCategoryId by rememberTyped("fromCategoryId") { mutableStateOf(rule?.fromCategoryId) }
     var chargeId by rememberTyped("chargeId") { mutableStateOf(rule?.chargeId) }
     var sign by rememberTyped("sign") { mutableStateOf(rule?.sign ?: if (line == null) RuleSign.ANY else if (line.amount.isNegative) RuleSign.OUT else RuleSign.IN) }
     var more by rememberTyped("more") { mutableStateOf(rule != null && (rule.startsWith != null || rule.accountId != null || rule.amountMin != null || rule.amountMax != null)) }
@@ -375,22 +377,27 @@ private fun RuleForm(route: Route.EditRule, start: Start) {
     val least = Money.parse(min, currency, decimal)
     val most = Money.parse(max, currency, decimal)
     val amounts = (least != null || min.isBlank()) && (most != null || max.isBlank()) && least?.isNegative != true && most?.isNegative != true && (least == null || most == null || least.minor <= most.minor)
-    val conditions = CategorisationRulePreviewInput(householdId, contains.typed(), startsWith.typed(), merchant.typed(), accountId, sign, least, most)
+    val conditions = CategorisationRulePreviewInput(householdId, contains.typed(), startsWith.typed(), merchant.typed(), accountId, fromCategoryId, sign, least, most)
     // The direction alone is not a condition.
-    val ready = amounts && conditions.run { contains ?: startsWith ?: merchantKey ?: this.accountId ?: amountMin ?: amountMax } != null
+    val ready = amounts && conditions.run { contains ?: startsWith ?: merchantKey ?: this.accountId ?: this.fromCategoryId ?: amountMin ?: amountMax } != null
+    val shareable = householdId == null && known.shareable(shareWith).isNotEmpty()
     val save = {
-        val called = name.typed() ?: conditions.merchantKey ?: conditions.contains ?: conditions.startsWith ?: known.account(accountId)?.name ?: known.category(categoryId)?.name.orEmpty()
+        val called = name.typed() ?: conditions.merchantKey ?: conditions.contains ?: conditions.startsWith ?: known.account(accountId)?.name ?: known.category(fromCategoryId)?.name ?: known.category(categoryId)?.name.orEmpty()
         val input = CategorisationRuleInput(
-            called, categoryId!!, householdId, conditions.contains, conditions.startsWith, conditions.merchantKey, accountId, sign, least, most, shareWith, chargeId.takeIf { shareWith == null },
+            called, categoryId!!, householdId, conditions.contains, conditions.startsWith, conditions.merchantKey, accountId, sign, least, most, shareWithHouseholdId = shareWith, fromCategoryId = fromCategoryId, chargeId = chargeId.takeIf { shareWith == null },
         )
         act(if (rule == null) R.string.rules_created else R.string.rules_saved, then = navigator.closing()) { if (rule == null) it.rules.createCategorisationRule(input) else it.rules.updateCategorisationRule(rule.id, input) }
     }
-    val dirty = rememberChanged(name, merchant, contains, startsWith, categoryId, accountId, min, max, currency, shareWith, chargeId, sign)
+    val dirty = rememberChanged(name, merchant, contains, startsWith, categoryId, accountId, min, max, currency, shareWith, chargeId, sign, fromCategoryId)
     val charges = start.charges.filter { it.id == chargeId || !it.archived && it.householdId.takeIf { _ -> it.shared } == householdId }
-    FormPage(text(if (rule == null) R.string.rules_new else R.string.rules_edit), text(R.string.common_save), save, ready && categoryId != null, act.busy, dirty) {
+    FormPage(text(if (rule == null) R.string.rules_new else R.string.rules_edit), text(R.string.common_save), save, ready && categoryId != null && (fromCategoryId == null || shareWith != null), act.busy, dirty) {
         GroupTitle(text(R.string.rules_conditions))
         Words(merchant, R.string.rules_field_merchant) { merchant = it }
         Words(contains, R.string.rules_field_contains) { contains = it }
+        if (shareable) {
+            GroupCard { PickRow(text(R.string.rules_field_fromCategory), book.category(fromCategoryId)?.path ?: text(R.string.rules_anyCategory)) { picking = Part.FROM_CATEGORY } }
+            if (fromCategoryId != null) Footnote(text(R.string.rules_fromCategory_hint), Modifier.padding(horizontal = 8.dp))
+        }
         Choice(listOf(RuleSign.ANY to text(R.string.rules_sign_any), RuleSign.OUT to text(R.string.m_flow_out), RuleSign.IN to text(R.string.m_flow_in)), sign) { sign = it }
         if (!more) GroupCard { ListRow(text(R.string.m_rules_more), onClick = { more = true }) { Icon(painterResource(R.drawable.ic_expand_more), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
         else {
@@ -405,7 +412,7 @@ private fun RuleForm(route: Route.EditRule, start: Start) {
         GroupTitle(text(R.string.rules_action))
         GroupCard {
             PickRow(text(R.string.tx_field_category), book.category(categoryId)?.path ?: text(R.string.m_op_choose)) { picking = Part.CATEGORY }
-            if (householdId == null && book.shareable(shareWith).isNotEmpty()) {
+            if (shareable) {
                 RowDivider()
                 PickRow(text(R.string.rules_field_share), book.household(shareWith)?.name ?: text(R.string.rules_share_no)) { picking = Part.SHARE }
             }
@@ -420,6 +427,12 @@ private fun RuleForm(route: Route.EditRule, start: Start) {
     val close = { picking = null }
     when (picking) {
         Part.CATEGORY -> CategorySheet(shareWith ?: householdId, categoryId, close, income = sign == RuleSign.IN) { categoryId = it }
+        Part.FROM_CATEGORY -> CategorySheet(null, fromCategoryId, close, income = sign == RuleSign.IN, removable = fromCategoryId != null) {
+            fromCategoryId = it
+            // Such a rule only shares: with the one Household there is, unless another is picked.
+            val home = known.shareable(null).singleOrNull()
+            if (it != null && shareWith == null && home != null) { shareWith = home.id; categoryId = known.sameCategory(categoryId, home.id) }
+        }
         Part.ACCOUNT -> AccountSheet(book.accounts.filter { it.id == accountId || !it.archived && it.householdId == householdId }, accountId, close, all = text(R.string.rules_anyAccount)) { accountId = it?.id }
         Part.CURRENCY -> CurrencySheet(currency, close) { currency = it ?: currency }
         Part.SHARE -> ChoiceSheet(text(R.string.rules_field_share), close) {
