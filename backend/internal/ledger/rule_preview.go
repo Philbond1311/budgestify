@@ -4,9 +4,7 @@ import (
 	"context"
 	"sort"
 
-	"github.com/Rombond/budgestify/backend/internal/matching"
 	"github.com/Rombond/budgestify/backend/internal/merchant"
-	"github.com/Rombond/budgestify/backend/internal/store"
 )
 
 // Rule preview and suggested rules (ADR 0016, ADR 0011). Both only read: a preview shows which of the lines of a
@@ -54,7 +52,7 @@ func (s *Service) PreviewRule(ctx context.Context, actor string, in RuleInput) (
 		if err != nil {
 			return err
 		}
-		rule := matchingRule(row)
+		rule, book := matchingRule(row), newRuleBook(sc.l)
 		f := sc.filter()
 		f.HouseholdID, f.PersonalOnly, f.MerchantKey = household, household == "", row.MerchantKey
 		f.Limit = applyPage
@@ -68,7 +66,13 @@ func (s *Service) PreviewRule(ctx context.Context, actor string, in RuleInput) (
 				return err
 			}
 			for _, t := range lines {
-				if t.TransferID != "" || !ruleMatchesRow(rule, t) {
+				line := matchingLine(t)
+				if rule.CategoryID != "" {
+					if line.Categories, err = book.categoryPath(ctx, t.CategoryID); err != nil {
+						return err
+					}
+				}
+				if t.TransferID != "" || !rule.Matches(line) {
 					continue
 				}
 				res.Matches++
@@ -187,10 +191,4 @@ func (s *Service) SuggestedRules(ctx context.Context, actor, householdID string)
 		return nil
 	})
 	return out, err
-}
-
-// ruleMatchesRow is rule.Matches on a stored line.
-func ruleMatchesRow(rule matching.Rule, t store.TransactionRow) bool {
-	return rule.Matches(matching.Line{Description: t.Description, MerchantKey: t.MerchantKey, Minor: t.AmountMinor,
-		Currency: t.Currency, AccountID: t.AccountID})
 }

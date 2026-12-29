@@ -1,4 +1,4 @@
-// Package plaid is the Plaid adapter of connector.Connector, over net/http (ADR 0008). It speaks only the five
+// Package plaid is the Plaid adapter of connector.Connector, over net/http (ADR 0008). It speaks only the few
 // endpoints Budgestify needs. Credentials and access tokens travel in request bodies and are never logged;
 // Plaid's error messages are dropped (only error codes surface).
 package plaid
@@ -139,6 +139,47 @@ func mapError(status int, e apiError) error {
 
 // LinkToken implements connector.Connector (/link/token/create).
 func (c *Client) LinkToken(ctx context.Context, userID, accessToken string, o connector.LinkOptions) (string, error) {
+	l, err := c.createLink(ctx, userID, accessToken, o, nil)
+	return l.Token, err
+}
+
+// HostedLink implements connector.Connector (/link/token/create with hosted_link). is_mobile_app is not set: it needs a
+// redirect_uri that opens the app, so a domain declared in it, which a self-hosted server cannot give (ADR 0008).
+func (c *Client) HostedLink(ctx context.Context, userID, accessToken string, o connector.LinkOptions) (connector.HostedLink, error) {
+	return c.createLink(ctx, userID, accessToken, o, map[string]any{"completion_redirect_uri": o.ReturnTo})
+}
+
+// HostedResult implements connector.Connector (/link/token/get).
+func (c *Client) HostedResult(ctx context.Context, token string) (connector.HostedResult, error) {
+	var out struct {
+		Sessions []struct {
+			FinishedAt *string `json:"finished_at"`
+			Results    *struct {
+				Added []struct {
+					PublicToken string `json:"public_token"`
+				} `json:"item_add_results"`
+			} `json:"results"`
+		} `json:"link_sessions"`
+	}
+	if err := c.call(ctx, "/link/token/get", map[string]any{"link_token": token}, &out); err != nil {
+		return connector.HostedResult{}, err
+	}
+	var res connector.HostedResult
+	for _, s := range out.Sessions {
+		res.Finished = res.Finished || s.FinishedAt != nil
+		if s.Results == nil {
+			continue
+		}
+		for _, a := range s.Results.Added {
+			if a.PublicToken != "" {
+				res.PublicTokens = append(res.PublicTokens, a.PublicToken)
+			}
+		}
+	}
+	return res, nil
+}
+
+func (c *Client) createLink(ctx context.Context, userID, accessToken string, o connector.LinkOptions, hosted map[string]any) (connector.HostedLink, error) {
 	body := map[string]any{"client_name": "Budgestify", "language": c.cfg.Language,
 		"country_codes": c.cfg.CountryCodes, "user": map[string]any{"client_user_id": userID}}
 	if accessToken != "" {
@@ -152,14 +193,21 @@ func (c *Client) LinkToken(ctx context.Context, userID, accessToken string, o co
 		// investments data is not refused (also how an existing Item gains the consent, in update mode)
 		body["additional_consented_products"] = []string{"investments"}
 	}
+	if hosted != nil {
+		body["hosted_link"] = hosted
+	}
 	var out struct {
 		LinkToken string `json:"link_token"`
+		HostedURL string `json:"hosted_link_url"`
 	}
 	err := c.call(ctx, "/link/token/create", body, &out)
 	if o.Investments {
 		err = investmentsUnavailable(err)
 	}
-	return out.LinkToken, err
+	if err == nil && hosted != nil && out.HostedURL == "" {
+		err = &connector.Error{Code: "NO_HOSTED_LINK"}
+	}
+	return connector.HostedLink{Token: out.LinkToken, URL: out.HostedURL}, err
 }
 
 // investmentsUnavailable maps INVALID_PRODUCT to ErrInvestmentsUnavailable: only where Investments is what was

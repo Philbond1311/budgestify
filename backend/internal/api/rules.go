@@ -14,12 +14,12 @@ func ruleJSON(r ledger.Rule) CategorisationRule {
 	return CategorisationRule{Id: r.ID, HouseholdId: ptr(r.HouseholdID), OwnerUserId: ptr(r.OwnerUserID), Name: r.Name,
 		Position: r.Position, Contains: ptr(r.Contains), StartsWith: ptr(r.StartsWith), MerchantKey: ptr(r.MerchantKey), AccountId: ptr(r.AccountID),
 		Sign: RuleSign(r.Sign), AmountMin: r.AmountMin, AmountMax: r.AmountMax, CategoryId: r.CategoryID,
-		ChargeId: ptr(r.ChargeID), ShareWithHouseholdId: ptr(r.ShareWith), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		ChargeId: ptr(r.ChargeID), ShareWithHouseholdId: ptr(r.ShareWith), FromCategoryId: ptr(r.FromCategory), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 func ruleInput(b *CategorisationRuleInput) ledger.RuleInput {
 	in := ledger.RuleInput{HouseholdID: str(b.HouseholdId), Name: b.Name, Contains: str(b.Contains), StartsWith: str(b.StartsWith), MerchantKey: str(b.MerchantKey),
-		AccountID: str(b.AccountId), AmountMin: b.AmountMin, AmountMax: b.AmountMax, CategoryID: b.CategoryId, ChargeID: str(b.ChargeId), ShareWith: str(b.ShareWithHouseholdId)}
+		AccountID: str(b.AccountId), AmountMin: b.AmountMin, AmountMax: b.AmountMax, CategoryID: b.CategoryId, ChargeID: str(b.ChargeId), ShareWith: str(b.ShareWithHouseholdId), FromCategory: str(b.FromCategoryId)}
 	if b.Sign != nil {
 		in.Sign = ledger.Sign(*b.Sign)
 	}
@@ -273,6 +273,7 @@ func (s Server) PreviewCategorisationRule(ctx context.Context, req PreviewCatego
 	if b.Sign != nil {
 		in.Sign = ledger.Sign(*b.Sign)
 	}
+	in.FromCategory = str(b.FromCategoryId)
 	p, err := s.ledger.PreviewRule(ctx, actor(ctx), in)
 	if err != nil {
 		code, body, err := ledgerError(err)

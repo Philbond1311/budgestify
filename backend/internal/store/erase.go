@@ -54,6 +54,7 @@ func (l Ledger) EraseLedger(ctx context.Context, userID string, now int64) error
 		`DELETE FROM security_prices WHERE security_id IN `+securities,
 		`DELETE FROM securities WHERE owner_user_id = ?`,
 		`DELETE FROM contribution_room WHERE user_id = ?`,
+		`DELETE FROM hosted_links WHERE user_id = ?`,
 		`DELETE FROM net_worth_snapshots WHERE scope = 'user' AND scope_id = ?`,
 		`DELETE FROM account_bank_balances WHERE account_id IN `+mine,
 		`DELETE FROM pending_lines WHERE account_id IN `+mine,

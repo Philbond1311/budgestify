@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +77,33 @@ func TestLinkTokenAndExchangeSendCredentialsAndModes(t *testing.T) {
 	it, err := c.Exchange(ctx, "public-1")
 	if err != nil || it.ID != "item-1" || it.AccessToken != "access-1" || f.got["/item/public_token/exchange"]["public_token"] != "public-1" {
 		t.Fatalf("exchange = %+v, %v", it, err)
+	}
+}
+
+func TestHostedLinkAsksForPlaidsPageAndReadsItsOutcome(t *testing.T) {
+	f, c := newFake(t)
+	ctx := context.Background()
+	f.answers["/link/token/create"] = func() (int, string) {
+		return 200, `{"link_token":"link-1","hosted_link_url":"https://secure.plaid.example/hl/1"}`
+	}
+	l, err := c.HostedLink(ctx, "user-1", "", connector.LinkOptions{ReturnTo: "app://back"})
+	if err != nil || l.Token != "link-1" || l.URL != "https://secure.plaid.example/hl/1" {
+		t.Fatalf("hosted link = %+v, %v", l, err)
+	}
+	if h, _ := f.got["/link/token/create"]["hosted_link"].(map[string]any); h["completion_redirect_uri"] != "app://back" {
+		t.Fatalf("hosted_link = %v", h)
+	}
+	for body, want := range map[string]connector.HostedResult{
+		`{"link_token":"link-1"}`: {},
+		`{"link_sessions":[{"link_session_id":"s","started_at":"2026-12-28T00:00:00Z"}]}`:                                                                                {},
+		`{"link_sessions":[{"finished_at":"2026-12-28T00:01:00Z","results":{"item_add_results":[]}}]}`:                                                                   {Finished: true},
+		`{"link_sessions":[{"finished_at":"2026-12-28T00:01:00Z"},{"finished_at":"2026-12-28T00:02:00Z","results":{"item_add_results":[{"public_token":"public-1"}]}}]}`: {Finished: true, PublicTokens: []string{"public-1"}},
+	} {
+		f.answers["/link/token/get"] = func() (int, string) { return 200, body }
+		got, err := c.HostedResult(ctx, "link-1")
+		if err != nil || got.Finished != want.Finished || !slices.Equal(got.PublicTokens, want.PublicTokens) {
+			t.Errorf("%s = %+v, %v", body, got, err)
+		}
 	}
 }
 
