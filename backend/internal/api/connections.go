@@ -129,6 +129,43 @@ func (s Server) CreateUpdateLinkToken(ctx context.Context, req CreateUpdateLinkT
 	return CreateUpdateLinkToken200JSONResponse{LinkToken: tok, Connector: LinkTokenConnector(c.Provider())}, nil
 }
 
+// StartHostedLink starts a link flow on the provider's own page.
+func (s Server) StartHostedLink(ctx context.Context, req StartHostedLinkRequestObject) (StartHostedLinkResponseObject, error) {
+	c, err := s.connsOrErr()
+	var flow connections.HostedFlow
+	if err == nil {
+		id, investments := "", false
+		if req.Body != nil {
+			id, investments = str(req.Body.ConnectionId), flag(req.Body.AddInvestments)
+		}
+		flow, err = c.StartHosted(ctx, actor(ctx), id, investments)
+	}
+	if err != nil {
+		code, body, err := connError(err)
+		return StartHostedLinkdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	return StartHostedLink201JSONResponse{Id: flow.ID, Url: flow.URL, Connector: HostedLinkConnector(c.Provider())}, nil
+}
+
+// FinishHostedLink reads the outcome of a hosted link flow.
+func (s Server) FinishHostedLink(ctx context.Context, req FinishHostedLinkRequestObject) (FinishHostedLinkResponseObject, error) {
+	c, err := s.connsOrErr()
+	var res connections.HostedOutcome
+	if err == nil {
+		res, err = c.FinishHosted(ctx, actor(ctx), req.LinkId)
+	}
+	if err != nil {
+		code, body, err := connError(err)
+		return FinishHostedLinkdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	out := FinishHostedLink200JSONResponse{Finished: res.Finished}
+	if res.Connection != nil {
+		j := connectionJSON(*res.Connection)
+		out.Connection = &j
+	}
+	return out, nil
+}
+
 // CreateConnection finishes a link flow.
 func (s Server) CreateConnection(ctx context.Context, req CreateConnectionRequestObject) (CreateConnectionResponseObject, error) {
 	c, err := s.connsOrErr()

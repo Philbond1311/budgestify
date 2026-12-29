@@ -114,6 +114,20 @@ type SyncPage struct {
 // product: not billed until used, and an institution without it is not refused (ADR 0017).
 type LinkOptions struct {
 	Investments bool
+	// ReturnTo is where a hosted flow sends the browser once it ends.
+	ReturnTo string
+}
+
+// HostedLink is a link flow on the provider's own page: Token names it for HostedResult, URL is what to open.
+type HostedLink struct {
+	Token, URL string
+}
+
+// HostedResult is where a HostedLink stands. Finished: its page was closed or completed; PublicTokens are the logins it
+// made (none when the User gave up, nor in update mode).
+type HostedResult struct {
+	Finished     bool
+	PublicTokens []string
 }
 
 // Holding is one Security held in an investment account, as of a Holdings snapshot. Quantity, Price and the
@@ -167,6 +181,10 @@ type Connector interface {
 	// LinkToken starts a link flow for userID; with accessToken it is update mode (log in again, same login, or
 	// with o.Investments add the Investments consent to that login).
 	LinkToken(ctx context.Context, userID, accessToken string, o LinkOptions) (string, error)
+	// HostedLink is LinkToken for a flow on the provider's own page, for an app that cannot run the provider's script.
+	HostedLink(ctx context.Context, userID, accessToken string, o LinkOptions) (HostedLink, error)
+	// HostedResult tells where the flow of a HostedLink stands.
+	HostedResult(ctx context.Context, token string) (HostedResult, error)
 	// Exchange turns the link flow's public token into an Item.
 	Exchange(ctx context.Context, publicToken string) (Item, error)
 	// Accounts lists the Item's institution and accounts.

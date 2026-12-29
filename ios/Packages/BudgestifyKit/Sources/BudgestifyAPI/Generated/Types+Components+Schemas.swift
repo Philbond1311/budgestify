@@ -50,6 +50,94 @@ extension Components {
                 case connector
             }
         }
+        /// - Remark: Generated from `#/components/schemas/HostedLinkRequest`.
+        public struct HostedLinkRequest: Codable, Hashable, Sendable {
+            /// The Bank connection to log in to again; omitted links a new bank.
+            ///
+            /// - Remark: Generated from `#/components/schemas/HostedLinkRequest/connectionId`.
+            public var connectionId: Swift.String?
+            /// With `connectionId`, ask for the Investments consent; the opt-in is recorded when the flow finishes.
+            ///
+            /// - Remark: Generated from `#/components/schemas/HostedLinkRequest/addInvestments`.
+            public var addInvestments: Swift.Bool?
+            /// Creates a new `HostedLinkRequest`.
+            ///
+            /// - Parameters:
+            ///   - connectionId: The Bank connection to log in to again; omitted links a new bank.
+            ///   - addInvestments: With `connectionId`, ask for the Investments consent; the opt-in is recorded when the flow finishes.
+            public init(
+                connectionId: Swift.String? = nil,
+                addInvestments: Swift.Bool? = nil
+            ) {
+                self.connectionId = connectionId
+                self.addInvestments = addInvestments
+            }
+            public enum CodingKeys: String, CodingKey {
+                case connectionId
+                case addInvestments
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/HostedLink`.
+        public struct HostedLink: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/HostedLink/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/HostedLink/url`.
+            public var url: Swift.String
+            /// `fake`: the development connector, whose page does not exist; see LinkToken.
+            ///
+            /// - Remark: Generated from `#/components/schemas/HostedLink/connector`.
+            @frozen public enum ConnectorPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case plaid = "plaid"
+                case fake = "fake"
+            }
+            /// `fake`: the development connector, whose page does not exist; see LinkToken.
+            ///
+            /// - Remark: Generated from `#/components/schemas/HostedLink/connector`.
+            public var connector: Components.Schemas.HostedLink.ConnectorPayload
+            /// Creates a new `HostedLink`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - url:
+            ///   - connector: `fake`: the development connector, whose page does not exist; see LinkToken.
+            public init(
+                id: Swift.String,
+                url: Swift.String,
+                connector: Components.Schemas.HostedLink.ConnectorPayload
+            ) {
+                self.id = id
+                self.url = url
+                self.connector = connector
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case url
+                case connector
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/HostedLinkOutcome`.
+        public struct HostedLinkOutcome: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/HostedLinkOutcome/finished`.
+            public var finished: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/HostedLinkOutcome/connection`.
+            public var connection: Components.Schemas.BankConnection?
+            /// Creates a new `HostedLinkOutcome`.
+            ///
+            /// - Parameters:
+            ///   - finished:
+            ///   - connection:
+            public init(
+                finished: Swift.Bool,
+                connection: Components.Schemas.BankConnection? = nil
+            ) {
+                self.finished = finished
+                self.connection = connection
+            }
+            public enum CodingKeys: String, CodingKey {
+                case finished
+                case connection
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/CreateConnectionRequest`.
         public struct CreateConnectionRequest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CreateConnectionRequest/publicToken`.
@@ -3546,6 +3634,10 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CategorisationRule/shareWithHouseholdId`.
             public var shareWithHouseholdId: Swift.String?
+            /// Condition of a rule that shares; the line is in this personal category, or under it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CategorisationRule/fromCategoryId`.
+            public var fromCategoryId: Swift.String?
             /// A Recurring charge whose nearest open Due item the matching line settles.
             ///
             /// - Remark: Generated from `#/components/schemas/CategorisationRule/chargeId`.
@@ -3571,6 +3663,7 @@ extension Components {
             ///   - amountMax:
             ///   - categoryId:
             ///   - shareWithHouseholdId: A personal rule that also shares the line with this Household, where `categoryId` is.
+            ///   - fromCategoryId: Condition of a rule that shares; the line is in this personal category, or under it.
             ///   - chargeId: A Recurring charge whose nearest open Due item the matching line settles.
             ///   - createdAt:
             ///   - updatedAt:
@@ -3589,6 +3682,7 @@ extension Components {
                 amountMax: Components.Schemas.Money? = nil,
                 categoryId: Swift.String,
                 shareWithHouseholdId: Swift.String? = nil,
+                fromCategoryId: Swift.String? = nil,
                 chargeId: Swift.String? = nil,
                 createdAt: Foundation.Date,
                 updatedAt: Foundation.Date
@@ -3607,6 +3701,7 @@ extension Components {
                 self.amountMax = amountMax
                 self.categoryId = categoryId
                 self.shareWithHouseholdId = shareWithHouseholdId
+                self.fromCategoryId = fromCategoryId
                 self.chargeId = chargeId
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
@@ -3626,6 +3721,7 @@ extension Components {
                 case amountMax
                 case categoryId
                 case shareWithHouseholdId
+                case fromCategoryId
                 case chargeId
                 case createdAt
                 case updatedAt
@@ -4059,6 +4155,13 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/CategorisationRuleInput/shareWithHouseholdId`.
             public var shareWithHouseholdId: Swift.String?
+            /// Condition, only with `shareWithHouseholdId`: the line is in this personal category, or under it. Such a rule looks at a
+            /// line when it gets its category, whoever gives it (the User, another rule, an automatic path): on new lines, and on
+            /// past ones whose category is chosen from then on.
+            ///
+            ///
+            /// - Remark: Generated from `#/components/schemas/CategorisationRuleInput/fromCategoryId`.
+            public var fromCategoryId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CategorisationRuleInput/chargeId`.
             public var chargeId: Swift.String?
             /// Creates a new `CategorisationRuleInput`.
@@ -4075,6 +4178,7 @@ extension Components {
             ///   - amountMax: Upper bound of the absolute amount, in the same currency as `amountMin`.
             ///   - categoryId:
             ///   - shareWithHouseholdId: Personal rules only: also share the line with this Household, of which `categoryId` must then be a category. Not with
+            ///   - fromCategoryId: Condition, only with `shareWithHouseholdId`: the line is in this personal category, or under it. Such a rule looks at a
             ///   - chargeId:
             public init(
                 householdId: Swift.String? = nil,
@@ -4088,6 +4192,7 @@ extension Components {
                 amountMax: Components.Schemas.Money? = nil,
                 categoryId: Swift.String,
                 shareWithHouseholdId: Swift.String? = nil,
+                fromCategoryId: Swift.String? = nil,
                 chargeId: Swift.String? = nil
             ) {
                 self.householdId = householdId
@@ -4101,6 +4206,7 @@ extension Components {
                 self.amountMax = amountMax
                 self.categoryId = categoryId
                 self.shareWithHouseholdId = shareWithHouseholdId
+                self.fromCategoryId = fromCategoryId
                 self.chargeId = chargeId
             }
             public enum CodingKeys: String, CodingKey {
@@ -4115,6 +4221,7 @@ extension Components {
                 case amountMax
                 case categoryId
                 case shareWithHouseholdId
+                case fromCategoryId
                 case chargeId
             }
         }
@@ -4134,6 +4241,10 @@ extension Components {
             public var merchantKey: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CategorisationRulePreviewInput/accountId`.
             public var accountId: Swift.String?
+            /// The line is in this personal category, or under it.
+            ///
+            /// - Remark: Generated from `#/components/schemas/CategorisationRulePreviewInput/fromCategoryId`.
+            public var fromCategoryId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CategorisationRulePreviewInput/sign`.
             public var sign: Components.Schemas.RuleSign?
             /// - Remark: Generated from `#/components/schemas/CategorisationRulePreviewInput/amountMin`.
@@ -4148,6 +4259,7 @@ extension Components {
             ///   - startsWith:
             ///   - merchantKey: The Merchant is exactly this (normalised on save); the line's Merchant key must equal it.
             ///   - accountId:
+            ///   - fromCategoryId: The line is in this personal category, or under it.
             ///   - sign:
             ///   - amountMin:
             ///   - amountMax:
@@ -4157,6 +4269,7 @@ extension Components {
                 startsWith: Swift.String? = nil,
                 merchantKey: Swift.String? = nil,
                 accountId: Swift.String? = nil,
+                fromCategoryId: Swift.String? = nil,
                 sign: Components.Schemas.RuleSign? = nil,
                 amountMin: Components.Schemas.Money? = nil,
                 amountMax: Components.Schemas.Money? = nil
@@ -4166,6 +4279,7 @@ extension Components {
                 self.startsWith = startsWith
                 self.merchantKey = merchantKey
                 self.accountId = accountId
+                self.fromCategoryId = fromCategoryId
                 self.sign = sign
                 self.amountMin = amountMin
                 self.amountMax = amountMax
@@ -4176,6 +4290,7 @@ extension Components {
                 case startsWith
                 case merchantKey
                 case accountId
+                case fromCategoryId
                 case sign
                 case amountMin
                 case amountMax

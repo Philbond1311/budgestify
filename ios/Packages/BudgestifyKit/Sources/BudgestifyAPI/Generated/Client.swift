@@ -6957,8 +6957,8 @@ public struct Client: APIProtocol {
     ///
     /// Omitted `shared` and `householdId` keep their current values. Only the line's owner (its User, or the
     /// User of the personal Account it is on) may change `shared`, `householdId` or `accountId` (403
-    /// `forbidden` for other Members). Transfer legs cannot be edited (409 `conflict`); delete the Transfer and
-    /// record it again.
+    /// `forbidden` for other Members). Of a Transfer leg only `note` and `tags` change, on that leg alone (409 `conflict`
+    /// for anything else): delete the Transfer and record it again.
     ///
     ///
     /// - Remark: HTTP `PUT /transactions/{transactionId}`.
@@ -13714,6 +13714,185 @@ public struct Client: APIProtocol {
                     case "application/json":
                         body = try await converter.getResponseBodyAsJSON(
                             Components.Schemas.LinkToken.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .ok(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Start a link flow on the provider's own page (native apps)
+    ///
+    /// For an app that cannot run Plaid Link's script (ADR 0008): open `url` in the system's login browser, which comes back on
+    /// `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
+    /// links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
+    /// minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
+    /// past 20 connections.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/post(startHostedLink)`.
+    public func startHostedLink(_ input: Operations.StartHostedLink.Input) async throws -> Operations.StartHostedLink.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.StartHostedLink.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/connections/hosted-link",
+                    parameters: []
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                let body: OpenAPIRuntime.HTTPBody?
+                switch input.body {
+                case .none:
+                    body = nil
+                case let .json(value):
+                    body = try converter.setOptionalRequestBodyAsJSON(
+                        value,
+                        headerFields: &request.headerFields,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                }
+                return (request, body)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 201:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.StartHostedLink.Output.Created.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.HostedLink.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .created(.init(body: body))
+                default:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Components.Responses._Error.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas._Error.self,
+                            from: responseBody,
+                            transforming: { value in
+                                .json(value)
+                            }
+                        )
+                    default:
+                        preconditionFailure("bestContentType chose an invalid content type.")
+                    }
+                    return .`default`(
+                        statusCode: response.status.code,
+                        .init(body: body)
+                    )
+                }
+            }
+        )
+    }
+    /// Read the outcome of a link flow started with startHostedLink
+    ///
+    /// Stores the Bank connection the flow made, as `createConnection` does and with its errors; map its accounts next. For
+    /// a `connectionId`, sync it next. Asking again gives the same answer, for six hours (404 after that). `finished` false:
+    /// the provider has not seen the end of it, ask again. Finished without a `connection`: the User gave up.
+    ///
+    ///
+    /// - Remark: HTTP `POST /connections/hosted-link/{linkId}/finish`.
+    /// - Remark: Generated from `#/paths//connections/hosted-link/{linkId}/finish/post(finishHostedLink)`.
+    public func finishHostedLink(_ input: Operations.FinishHostedLink.Input) async throws -> Operations.FinishHostedLink.Output {
+        try await client.send(
+            input: input,
+            forOperation: Operations.FinishHostedLink.id,
+            serializer: { input in
+                let path = try converter.renderedPath(
+                    template: "/connections/hosted-link/{}/finish",
+                    parameters: [
+                        input.path.linkId
+                    ]
+                )
+                var request: HTTPTypes.HTTPRequest = .init(
+                    soar_path: path,
+                    method: .post
+                )
+                suppressMutabilityWarning(&request)
+                converter.setAcceptHeader(
+                    in: &request.headerFields,
+                    contentTypes: input.headers.accept
+                )
+                return (request, nil)
+            },
+            deserializer: { response, responseBody in
+                switch response.status.code {
+                case 200:
+                    let contentType = converter.extractContentTypeIfPresent(in: response.headerFields)
+                    let body: Operations.FinishHostedLink.Output.Ok.Body
+                    let chosenContentType = try converter.bestContentType(
+                        received: contentType,
+                        options: [
+                            "application/json"
+                        ]
+                    )
+                    switch chosenContentType {
+                    case "application/json":
+                        body = try await converter.getResponseBodyAsJSON(
+                            Components.Schemas.HostedLinkOutcome.self,
                             from: responseBody,
                             transforming: { value in
                                 .json(value)

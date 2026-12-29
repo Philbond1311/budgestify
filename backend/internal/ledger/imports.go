@@ -332,6 +332,11 @@ func (s *Service) importLine(ctx context.Context, sc scope, imp *importer, connI
 				row.CategoryID, row.CategorySource = sug.CategoryID, sug.Source
 			}
 		}
+		if rule == nil || rule.ChargeID == "" {
+			if err := s.shareByCategory(ctx, imp.owner, imp.book, &row, ""); err != nil {
+				return err
+			}
+		}
 		if err := l.InsertTransaction(ctx, row); err != nil {
 			return err
 		}

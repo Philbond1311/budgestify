@@ -323,6 +323,11 @@ func (s *Service) Record(ctx context.Context, actor string, in TransactionInput)
 		if rule != nil {
 			applyRule(sc.roles, actor, &row, rule)
 		}
+		if !rules.skipSharing && (rule == nil || rule.ChargeID == "") {
+			if err := s.shareByCategory(ctx, sc, rules, &row, ""); err != nil {
+				return err
+			}
+		}
 		if err := sc.l.InsertTransaction(ctx, row); err != nil {
 			return err
 		}
@@ -365,7 +370,8 @@ func (s *Service) Transaction(ctx context.Context, actor, id string) (Transactio
 }
 
 // Update replaces a Transaction actor can see (see TransactionInput for what only the owner may change).
-// Transfer legs cannot be edited (ErrConflict): delete the Transfer and record it again.
+// Of a Transfer leg only the note and the tags change (ErrConflict for anything else): both legs must go on mirroring
+// each other. The other leg keeps its own, which may be private to someone else.
 func (s *Service) Update(ctx context.Context, actor, id string, in TransactionInput) (Transaction, error) {
 	var row store.TransactionRow
 	err := s.write(ctx, actor, func(sc scope) error {
@@ -374,10 +380,17 @@ func (s *Service) Update(ctx context.Context, actor, id string, in TransactionIn
 			return err
 		}
 		if before.TransferID != "" {
-			return conflict("a transfer leg cannot be edited: delete the transfer and record it again")
+			row, err = s.annotateLeg(ctx, sc, in, before)
+			return err
 		}
 		if row, err = s.row(ctx, sc, in, &before); err != nil {
 			return err
+		}
+		if row.CategoryID != before.CategoryID && before.OwnerUserID != "" {
+			// a line just made private again never gets here: it was Shared
+			if err := s.shareByCategory(ctx, sc, newRuleBook(sc.l), &row, before.ID); err != nil {
+				return err
+			}
 		}
 		row.ID, row.CreatedBy, row.CreatedAt, row.UpdatedAt = before.ID, before.CreatedBy, before.CreatedAt, s.now().Unix()
 		if row.Description == before.Description {
@@ -410,6 +423,30 @@ func (s *Service) Update(ctx context.Context, actor, id string, in TransactionIn
 		return s.audit(ctx, sc, "transaction", id, "update", lineSnap(before), lineSnap(row))
 	})
 	return transactionOf(row), err
+}
+
+// annotateLeg writes the note and the tags of in on a Transfer leg; ErrConflict when in changes anything else.
+func (s *Service) annotateLeg(ctx context.Context, sc scope, in TransactionInput, before store.TransactionRow) (store.TransactionRow, error) {
+	shared := before.OwnerUserID == ""
+	if in.AccountID != before.AccountID || in.Amount.Minor() != before.AmountMinor || in.Amount.Currency().Code() != before.Currency ||
+		string(in.Date) != before.Date || in.Description != before.Description || in.CategoryID != before.CategoryID ||
+		in.HouseholdID != "" && in.HouseholdID != before.HouseholdID || in.Shared != nil && *in.Shared != shared ||
+		in.PersonalChargeUserID != nil && *in.PersonalChargeUserID != before.ChargedUserID {
+		return before, conflict("only the note and the tags of a transfer leg can change: delete the transfer and record it again")
+	}
+	if !validText(in.Note, 2000) {
+		return before, invalid("note")
+	}
+	tags, err := cleanTags(in.Tags)
+	if err != nil {
+		return before, err
+	}
+	after := before
+	after.Note, after.Tags, after.UpdatedAt = in.Note, tags, s.now().Unix()
+	if err := sc.l.UpdateTransaction(ctx, after); err != nil {
+		return before, err
+	}
+	return after, s.audit(ctx, sc, "transaction", after.ID, "update", lineSnap(before), lineSnap(after))
 }
 
 // Delete soft-deletes a Transaction actor can see: it leaves every list but keeps its History. Deleting a

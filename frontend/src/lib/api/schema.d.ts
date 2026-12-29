@@ -1408,8 +1408,8 @@ export interface paths {
          * Replace a Transaction
          * @description Omitted `shared` and `householdId` keep their current values. Only the line's owner (its User, or the
          *     User of the personal Account it is on) may change `shared`, `householdId` or `accountId` (403
-         *     `forbidden` for other Members). Transfer legs cannot be edited (409 `conflict`); delete the Transfer and
-         *     record it again.
+         *     `forbidden` for other Members). Of a Transfer leg only `note` and `tags` change, on that leg alone (409 `conflict`
+         *     for anything else): delete the Transfer and record it again.
          */
         put: operations["updateTransaction"];
         post?: never;
@@ -2772,6 +2772,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connections/hosted-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a link flow on the provider's own page (native apps)
+         * @description For an app that cannot run Plaid Link's script (ADR 0008): open `url` in the system's login browser, which comes back on
+         *     `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
+         *     links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
+         *     minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
+         *     past 20 connections.
+         */
+        post: operations["startHostedLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/hosted-link/{linkId}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the outcome of a link flow started with startHostedLink
+         * @description Stores the Bank connection the flow made, as `createConnection` does and with its errors; map its accounts next. For
+         *     a `connectionId`, sync it next. Asking again gives the same answer, for six hours (404 after that). `finished` false:
+         *     the provider has not seen the end of it, ask again. Finished without a `connection`: the User gave up.
+         */
+        post: operations["finishHostedLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connections/{connectionId}": {
         parameters: {
             query?: never;
@@ -3288,6 +3336,25 @@ export interface components {
              * @enum {string}
              */
             connector: "plaid" | "fake";
+        };
+        HostedLinkRequest: {
+            /** @description The Bank connection to log in to again; omitted links a new bank. */
+            connectionId?: string;
+            /** @description With `connectionId`, ask for the Investments consent; the opt-in is recorded when the flow finishes. */
+            addInvestments?: boolean;
+        };
+        HostedLink: {
+            id: string;
+            url: string;
+            /**
+             * @description `fake`: the development connector, whose page does not exist; see LinkToken.
+             * @enum {string}
+             */
+            connector: "plaid" | "fake";
+        };
+        HostedLinkOutcome: {
+            finished: boolean;
+            connection?: components["schemas"]["BankConnection"];
         };
         CreateConnectionRequest: {
             publicToken: string;
@@ -4161,6 +4228,8 @@ export interface components {
             categoryId: string;
             /** @description A personal rule that also shares the line with this Household, where `categoryId` is. */
             shareWithHouseholdId?: string;
+            /** @description Condition of a rule that shares; the line is in this personal category, or under it. */
+            fromCategoryId?: string;
             /** @description A Recurring charge whose nearest open Due item the matching line settles. */
             chargeId?: string;
             /** Format: date-time */
@@ -4272,6 +4341,12 @@ export interface components {
              *     `chargeId`. New lines from now on; past ones only when the rules are applied by hand.
              */
             shareWithHouseholdId?: string;
+            /**
+             * @description Condition, only with `shareWithHouseholdId`: the line is in this personal category, or under it. Such a rule looks at a
+             *     line when it gets its category, whoever gives it (the User, another rule, an automatic path): on new lines, and on
+             *     past ones whose category is chosen from then on.
+             */
+            fromCategoryId?: string;
             chargeId?: string;
         };
         CategorisationRulePreviewInput: {
@@ -4282,6 +4357,8 @@ export interface components {
             /** @description The Merchant is exactly this (normalised on save); the line's Merchant key must equal it. */
             merchantKey?: string;
             accountId?: string;
+            /** @description The line is in this personal category, or under it. */
+            fromCategoryId?: string;
             sign?: components["schemas"]["RuleSign"];
             amountMin?: components["schemas"]["Money"];
             amountMax?: components["schemas"]["Money"];
@@ -9249,6 +9326,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startHostedLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HostedLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The page to open. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    finishHostedLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the flow stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedLinkOutcome"];
                 };
             };
             default: components["responses"]["Error"];

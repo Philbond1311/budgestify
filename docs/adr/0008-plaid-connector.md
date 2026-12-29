@@ -155,3 +155,14 @@ See 0021: a joint bank account another Member already feeds is ignored.
 The native apps open the server's web page to connect a bank or to log in to it again. Plaid's native SDKs are closed source, and
 linking one into an app under AGPL-3.0 raises a licence question that nothing here needs answered: the page works, and the apps
 stay free of proprietary code. Everything else about banks is in the apps.
+
+## Addendum (2026-12-28): native apps open Plaid's own page
+The server's page asked for a second login in the browser. The apps now use Plaid's Hosted Link: `POST /connections/hosted-link`
+gives a page of Plaid's that the app opens in the system's login browser, still without any proprietary code in the app. Plaid
+comes back on `budgestify://banks`, which carries nothing: the app then calls `POST /connections/hosted-link/{linkId}/finish`,
+and the server reads the outcome from Plaid itself. The same serves to log in to a bank again.
+- The link token stays on the server, sealed like the access tokens (`hosted_links`, migration 063), and belongs to its User. Finishing twice
+  gives the same Bank connection.
+- An app closed before it could ask loses nothing: the periodic sync finishes the flows that are more than 5 minutes old.
+- Rows are kept 6 hours, as long as Plaid tells the outcome.
+- The server's page stays for the web app, and for an app newer than its server.

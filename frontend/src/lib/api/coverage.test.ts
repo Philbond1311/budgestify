@@ -7,7 +7,9 @@ const withoutScreen = [
 	'POST /auth/app/login', // these three: a native app's sign-in
 	'POST /auth/app/register',
 	'POST /auth/app/oidc',
-	'POST /notifications/devices' // registers a phone: for the native apps
+	'POST /notifications/devices', // registers a phone: for the native apps
+	'POST /connections/hosted-link', // these two: an app opens the bank's login without the web app
+	'POST /connections/hosted-link/{linkId}/finish'
 ];
 
 it('every write of the API has a screen, or is known not to', () => {

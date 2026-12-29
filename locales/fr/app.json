@@ -545,7 +545,7 @@
   "bank.updated": "À jour {when}",
   "bank.never": "Pas encore synchronisée",
   "bank.failed": "La dernière synchronisation a échoué",
-  "bank.footer": "Tire vers le bas pour synchroniser. Budgestify lit tes comptes, il ne peut pas déplacer d’argent. La connexion se fait sur la page de ton serveur.",
+  "bank.footer": "Tire vers le bas pour synchroniser. Budgestify lit tes comptes, il ne peut pas déplacer d’argent. La connexion se fait sur la page de Plaid, l’intermédiaire avec ta banque.",
   "bank.remove": "Déconnecter cette banque",
   "bank.removeQuestion": "Déconnecter {name} ?",
   "bank.removeMessage": "Les comptes et leurs transactions restent.",

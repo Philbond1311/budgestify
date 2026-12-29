@@ -89,3 +89,7 @@ date, id).
 
 ## Addendum (2026-12-23)
 See 0021: moving an Account takes its bank connection, Recurring charges and rules along.
+
+## Addendum (2026-12-28): a note and tags on a Transfer leg
+`PUT /transactions/{id}` accepts a Transfer leg when only its note and tags change; anything else is a 409 `conflict`. Each leg
+has its own: a leg on a joint Account is seen by every Member, one on a personal Account is not. A Transfer still has no category.

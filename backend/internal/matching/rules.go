@@ -1,6 +1,9 @@
 package matching
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Signs a Rule may require of a line's amount.
 const (
@@ -19,6 +22,7 @@ type Rule struct {
 	StartsWith     string
 	MerchantKey    string // exact match on the line's Merchant key (internal/merchant)
 	AccountID      string
+	CategoryID     string // the line is in this category, or under it
 	Sign           string
 	AmountCurrency string
 	MinMinor       *int64
@@ -32,11 +36,12 @@ type Line struct {
 	Minor       int64
 	Currency    string
 	AccountID   string
+	Categories  []string // the line's category, then those above it
 }
 
 // Constrains is true when the rule has at least one condition.
 func (r Rule) Constrains() bool {
-	return r.Contains != "" || r.StartsWith != "" || r.MerchantKey != "" || r.AccountID != "" || (r.Sign != "" && r.Sign != SignAny) ||
+	return r.Contains != "" || r.StartsWith != "" || r.MerchantKey != "" || r.AccountID != "" || r.CategoryID != "" || (r.Sign != "" && r.Sign != SignAny) ||
 		r.MinMinor != nil || r.MaxMinor != nil
 }
 
@@ -54,6 +59,8 @@ func (r Rule) Matches(l Line) bool {
 	case r.MerchantKey != "" && r.MerchantKey != l.MerchantKey:
 		return false
 	case r.AccountID != "" && r.AccountID != l.AccountID:
+		return false
+	case r.CategoryID != "" && !slices.Contains(l.Categories, r.CategoryID):
 		return false
 	case r.Sign == SignIn && l.Minor < 0, r.Sign == SignOut && l.Minor > 0:
 		return false

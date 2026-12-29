@@ -24,6 +24,7 @@ type Fake struct {
 	// HoldingsCalls counts Holdings requests (tests assert it is bounded).
 	HoldingsCalls int
 	linkFail      error
+	hosted        map[string]HostedResult
 }
 
 type fakeItem struct {
@@ -154,6 +155,29 @@ func (f *Fake) LinkToken(_ context.Context, userID, accessToken string, o LinkOp
 	f.LinkTokens = append(f.LinkTokens, tok)
 	f.LinkOpts = append(f.LinkOpts, o)
 	return tok, nil
+}
+
+// HostedLink implements Connector; FinishHosted decides its outcome.
+func (f *Fake) HostedLink(ctx context.Context, userID, accessToken string, o LinkOptions) (HostedLink, error) {
+	tok, err := f.LinkToken(ctx, userID, accessToken, o)
+	return HostedLink{Token: tok, URL: "https://bank.invalid/" + tok}, err
+}
+
+// FinishHosted ends a hosted flow, with the public tokens it made.
+func (f *Fake) FinishHosted(token string, publicTokens ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hosted == nil {
+		f.hosted = map[string]HostedResult{}
+	}
+	f.hosted[token] = HostedResult{Finished: true, PublicTokens: publicTokens}
+}
+
+// HostedResult implements Connector.
+func (f *Fake) HostedResult(_ context.Context, token string) (HostedResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hosted[token], nil
 }
 
 // FailLinkToken makes LinkToken return err (nil clears it).

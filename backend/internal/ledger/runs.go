@@ -135,6 +135,21 @@ type runState struct {
 // change writes a category on before (source src), records it in the run and, with chargeID, settles the Due
 // item of that charge.
 func (s *Service) change(ctx context.Context, sc scope, st *runState, before store.TransactionRow, categoryID, src, chargeID string) error {
+	if st.kind != RunKindAuto && chargeID == "" { // an automatic pass goes over old lines: it shares none
+		given := before
+		given.CategoryID = categoryID
+		rule, err := newRuleBook(sc.l).pickShare(ctx, given)
+		if err != nil {
+			return err
+		}
+		if rule != nil && sc.member(rule.ShareHouseholdID) == nil {
+			if ok, err := sc.shareable(ctx, before); err != nil {
+				return err
+			} else if ok {
+				return s.shareLine(ctx, sc, st, before, rule.ShareHouseholdID, rule.CategoryID, store.SourceRule)
+			}
+		}
+	}
 	after := before
 	after.CategoryID, after.CategorySource, after.UpdatedAt = categoryID, src, st.now
 	if err := sc.l.UpdateTransaction(ctx, after); err != nil {

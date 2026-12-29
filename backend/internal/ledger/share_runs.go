@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/Rombond/budgestify/backend/internal/store"
@@ -161,6 +162,64 @@ func applyRule(roles map[string]Role, user string, row *store.TransactionRow, ru
 		row.HouseholdID, row.OwnerUserID = h, ""
 	}
 	row.CategoryID, row.CategorySource = rule.CategoryID, store.SourceRule
+}
+
+// categoryPath is a category, then those above it.
+func (b *ruleBook) categoryPath(ctx context.Context, id string) ([]string, error) {
+	var path []string
+	for id != "" && !slices.Contains(path, id) {
+		path = append(path, id)
+		above, known := b.parents[id]
+		if !known {
+			c, err := b.l.Category(ctx, id)
+			if err != nil {
+				return nil, notFound(err)
+			}
+			above = c.ParentID
+			b.parents[id] = above
+		}
+		id = above
+	}
+	return path, nil
+}
+
+// pickShare is the first rule that shares a line because of the category it has, nil when there is none.
+func (b *ruleBook) pickShare(ctx context.Context, t store.TransactionRow) (*store.RuleRow, error) {
+	if t.CategoryID == "" || t.TransferID != "" || t.HouseholdID != "" || t.OwnerUserID == "" {
+		return nil, nil
+	}
+	rows, err := b.forLine(ctx, t)
+	if err != nil || !slices.ContainsFunc(rows, func(r store.RuleRow) bool { return r.FromCategoryID != "" }) {
+		return nil, err
+	}
+	path, err := b.categoryPath(ctx, t.CategoryID)
+	if err != nil {
+		return nil, err
+	}
+	line := matchingLine(t)
+	line.Categories = path
+	for i := range rows {
+		if rows[i].FromCategoryID != "" && matchingRule(rows[i]).Matches(line) {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// shareByCategory shares row, about to be written, when a rule of its User says so for its category. id is the stored
+// line's, "" for a new one: a line that settles something stays where it is.
+func (s *Service) shareByCategory(ctx context.Context, sc scope, book *ruleBook, row *store.TransactionRow, id string) error {
+	rule, err := book.pickShare(ctx, *row)
+	if err != nil || rule == nil {
+		return err
+	}
+	if id != "" {
+		if busy, err := sc.l.SettlesSomething(ctx, id); err != nil || busy {
+			return err
+		}
+	}
+	applyRule(sc.roles, sc.actor, row, rule)
+	return nil
 }
 
 // unshare is the line as it was before a run shared it or made it private.

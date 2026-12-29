@@ -153,12 +153,12 @@ fun TransactionScreen(id: String) {
                 RowDivider()
                 AddRow(text(R.string.tx_field_note), line.note) { editing = Editing.NOTE }
             }
-        } else if (line.tags.isNotEmpty() || line.note.isNotEmpty()) block("more") {
-            // The server changes neither on a Transfer.
+        } else block("more") {
+            // All that changes on a Transfer, and on this leg only.
             GroupCard {
-                if (line.tags.isNotEmpty()) Words(text(R.string.tx_field_tags), line.tags.joinToString(" ") { "#$it" })
-                if (line.tags.isNotEmpty() && line.note.isNotEmpty()) RowDivider()
-                if (line.note.isNotEmpty()) Words(text(R.string.tx_field_note), line.note)
+                AddRow(text(R.string.tx_field_tags), line.tags.joinToString(" ") { "#$it" }) { editing = Editing.TAGS }
+                RowDivider()
+                AddRow(text(R.string.tx_field_note), line.note) { editing = Editing.NOTE }
             }
         }
         block("origin") {

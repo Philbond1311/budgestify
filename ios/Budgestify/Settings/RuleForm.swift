@@ -10,6 +10,8 @@ private struct RuleDraft: Hashable {
         var startsWith = ""
         var merchant = ""
         var accountID: String?
+        /// The User's own category that shares the line it is given.
+        var fromCategoryID: String?
         var sign = API.RuleSign.any
         var min = ""
         var max = ""
@@ -28,7 +30,8 @@ extension RuleDraft {
     init(_ rule: API.CategorisationRule, currency: String) {
         name = rule.name
         conditions = Conditions(
-            contains: rule.contains ?? "", startsWith: rule.startsWith ?? "", merchant: rule.merchantKey ?? "", accountID: rule.accountId, sign: rule.sign,
+            contains: rule.contains ?? "", startsWith: rule.startsWith ?? "", merchant: rule.merchantKey ?? "", accountID: rule.accountId,
+            fromCategoryID: rule.fromCategoryId, sign: rule.sign,
             min: rule.amountMin?.fieldText() ?? "", max: rule.amountMax?.fieldText() ?? "", currency: (rule.amountMin ?? rule.amountMax)?.currency ?? currency)
         categoryID = rule.categoryId
         shareWith = rule.shareWithHouseholdId
@@ -66,7 +69,7 @@ extension RuleDraft.Conditions {
     }
 
     /// The direction alone is not one.
-    var isEmpty: Bool { text == nil && start == nil && merchantKey == nil && accountID == nil && least == nil && most == nil }
+    var isEmpty: Bool { text == nil && start == nil && merchantKey == nil && accountID == nil && fromCategoryID == nil && least == nil && most == nil }
     var hasMore: Bool { start != nil || accountID != nil || least != nil || most != nil }
 }
 
@@ -80,6 +83,7 @@ struct RuleForm: View {
     @State private var draft: RuleDraft
     @State private var showsMore: Bool
     @State private var picksCategory = false
+    @State private var picksFromCategory = false
     @State private var asksToDelete = false
     @State private var submitter = Submitter()
     /// What the conditions match today.
@@ -104,12 +108,19 @@ struct RuleForm: View {
         let conditions = draft.conditions
         let isReady = !conditions.isEmpty && conditions.hasGoodAmounts
         FormSheet(
-            rule == nil ? .rulesNew : .ruleTitle, canSave: isReady && draft.categoryID != nil,
+            rule == nil ? .rulesNew : .ruleTitle, canSave: isReady && draft.categoryID != nil && (conditions.fromCategoryID == nil || draft.shareWith != nil),
             typed: [draft.name, conditions.contains, conditions.startsWith, conditions.merchant, conditions.min, conditions.max], save: save
         ) {
             Section {
                 field(.ruleMerchant, $draft.conditions.merchant)
                 field(.ruleContains, $draft.conditions.contains)
+                if canShare {
+                    Button {
+                        picksFromCategory = true
+                    } label: {
+                        FieldRow(title: .rulesFieldFromCategory, value: directory.category(conditions.fromCategoryID)?.fullName ?? String(localized: .rulesAnyCategory))
+                    }.foregroundStyle(.primary)
+                }
                 Picker(selection: $draft.conditions.sign) {
                     Text(.ruleAnyDirection).tag(API.RuleSign.any)
                     Text(.rulesSignOut).tag(API.RuleSign.out)
@@ -125,7 +136,11 @@ struct RuleForm: View {
             } header: {
                 GroupTitle(title: String(localized: .ruleIf))
             } footer: {
-                if !conditions.hasGoodAmounts { Text(.ruleBadAmounts).foregroundStyle(.danger) }
+                if !conditions.hasGoodAmounts {
+                    Text(.ruleBadAmounts).foregroundStyle(.danger)
+                } else if conditions.fromCategoryID != nil {
+                    Text(.rulesFromCategoryHint)
+                }
             }
             .listRowBackground(Color.card)
             if isReady, preview.key == AnyHashable(conditions), let found = preview.value { matches(found) }
@@ -152,7 +167,7 @@ struct RuleForm: View {
                     body: .json(
                         .init(
                             householdId: householdID, contains: conditions.text, startsWith: conditions.start, merchantKey: conditions.merchantKey, accountId: conditions.accountID,
-                            sign: conditions.sign, amountMin: conditions.least, amountMax: conditions.most))
+                            fromCategoryId: conditions.fromCategoryID, sign: conditions.sign, amountMin: conditions.least, amountMax: conditions.most))
                 ).ok.body.json
             }
         }
@@ -161,6 +176,14 @@ struct RuleForm: View {
                 treeID: householdID ?? draft.shareWith, isIncome: directory.category(draft.categoryID)?.isIncome ?? (conditions.sign == ._in), hasBothKinds: true,
                 selected: draft.categoryID
             ) { draft.categoryID = $0 }
+            .environment(directory)
+        }
+        .sheet(isPresented: $picksFromCategory) {
+            CategoryPicker(treeID: nil, isIncome: conditions.sign == ._in, hasBothKinds: true, selected: conditions.fromCategoryID, canRemove: conditions.fromCategoryID != nil) { id in
+                draft.conditions.fromCategoryID = id
+                // such a rule only shares: with the one Household there is, unless another is picked
+                if id != nil, draft.shareWith == nil, directory.homes.count == 1 { draft.shareWith = directory.homes.first?.id }
+            }
             .environment(directory)
         }
     }
@@ -212,7 +235,7 @@ struct RuleForm: View {
         } label: {
             FieldRow(title: .ruleThen, value: directory.category(draft.categoryID)?.fullName ?? String(localized: .actionChoose))
         }.foregroundStyle(.primary)
-        if householdID == nil, !directory.homes.isEmpty || draft.shareWith != nil {
+        if canShare {
             Picker(selection: $draft.shareWith) {
                 Text(.rulesShareNo).tag(String?.none)
                 ForEach(directory.households.filter { !$0.archived || $0.id == draft.shareWith }, id: \.id) { Text(.txSelectShareWith(household: $0.name)).tag(Optional($0.id)) }
@@ -252,6 +275,9 @@ struct RuleForm: View {
         .listRowBackground(Color.card)
     }
 
+    /// The User's own rules share, once there is somebody to share with.
+    private var canShare: Bool { householdID == nil && (!directory.homes.isEmpty || draft.shareWith != nil) }
+
     /// Those it can name: the User's own, or the joint ones of its Household.
     private var accounts: [API.Account] {
         directory.accounts.filter { $0.id == draft.conditions.accountID || !$0.archived && $0.householdId == householdID }
@@ -267,9 +293,11 @@ struct RuleForm: View {
         let typed = draft.name.trimmingCharacters(in: .whitespaces)
         let account = directory.account(conditions.accountID)?.name
         let input = API.CategorisationRuleInput(
-            householdId: householdID, name: typed.isEmpty ? fallbackName ?? account ?? directory.category(categoryID)?.name ?? "" : typed, contains: conditions.text,
-            startsWith: conditions.start, merchantKey: conditions.merchantKey, accountId: conditions.accountID, sign: conditions.sign, amountMin: conditions.least,
-            amountMax: conditions.most, categoryId: categoryID, shareWithHouseholdId: draft.shareWith, chargeId: draft.shareWith == nil ? draft.chargeID : nil)
+            householdId: householdID, name: typed.isEmpty ? fallbackName ?? account ?? directory.category(conditions.fromCategoryID)?.name ?? directory.category(categoryID)?.name ?? "" : typed, contains: conditions.text,
+            startsWith: conditions.start, merchantKey: conditions.merchantKey, accountId: conditions.accountID,
+            sign: conditions.sign, amountMin: conditions.least,
+            amountMax: conditions.most, categoryId: categoryID, shareWithHouseholdId: draft.shareWith, fromCategoryId: conditions.fromCategoryID,
+            chargeId: draft.shareWith == nil ? draft.chargeID : nil)
         _ = try await connection.write { [rule] client in
             if let rule {
                 _ = try await client.updateCategorisationRule(path: .init(ruleId: rule.id), body: .json(input)).ok

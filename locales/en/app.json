@@ -545,7 +545,7 @@
   "bank.updated": "Updated {when}",
   "bank.never": "Not synced yet",
   "bank.failed": "The last sync failed",
-  "bank.footer": "Pull down to sync. Budgestify reads your accounts, it cannot move money. Connecting happens on your server’s page.",
+  "bank.footer": "Pull down to sync. Budgestify reads your accounts, it cannot move money. Connecting happens on the page of Plaid, which stands between Budgestify and your bank.",
   "bank.remove": "Disconnect this bank",
   "bank.removeQuestion": "Disconnect {name}?",
   "bank.removeMessage": "The accounts and their transactions stay.",

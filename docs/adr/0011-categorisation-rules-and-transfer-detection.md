@@ -78,3 +78,13 @@ shows a line to others, so past lines are only shared when the rules are applied
 
 ## Addendum (2026-12-23)
 See 0021: Transfers are also recognised by the account number in the description, and on past lines.
+
+## Addendum (2026-12-28): a personal rule may share because of the category
+The Merchant is not always what decides: "all my groceries are ours". A sharing rule may also have as condition one of its
+User's own categories (`from_category_id`, migration 063), which covers its subcategories. It is allowed only with
+`share_household_id`: anything else would replace a category that was chosen.
+- It acts when a line gets that category: at import after the other rules and the suggestions, typed by its User, or in a run, which
+  undoes both together. A line made private again keeps its category and is not shared again.
+- Lines that already have the category are shared only when the rules are applied by hand. The automatic pass over old lines never does it.
+- A Transfer leg, a line settling something and a line recorded as private on purpose are never shared.
+- Deleting the category deletes its rules.

@@ -7,7 +7,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { decimalSeparator } from '#lib/i18n/format.js';
 	import { t } from '#lib/i18n/index.svelte.js';
-	import type { CategoryOption } from '#lib/ledger/categories.js';
+	import { optionPath, type CategoryOption } from '#lib/ledger/categories.js';
 	import { SELECT_CLASS, type Account, loadCategories } from '#lib/ledger/data.js';
 	import { households } from '#lib/ledger/household.svelte.js';
 	import {
@@ -81,6 +81,7 @@
 			min: text(rule?.amountMin),
 			max: text(rule?.amountMax),
 			categoryId: rule?.categoryId ?? '',
+			fromCategoryId: rule?.fromCategoryId ?? '',
 			shareWith: rule?.shareWithHouseholdId ?? '',
 			chargeId: rule?.chargeId ?? ''
 		};
@@ -91,7 +92,14 @@
 
 	type Conditions = Pick<
 		RuleInput,
-		'contains' | 'startsWith' | 'merchantKey' | 'accountId' | 'sign' | 'amountMin' | 'amountMax'
+		| 'contains'
+		| 'startsWith'
+		| 'merchantKey'
+		| 'accountId'
+		| 'sign'
+		| 'amountMin'
+		| 'amountMax'
+		| 'fromCategoryId'
 	>;
 
 	/** The conditions the form holds, or why they cannot be sent yet. */
@@ -101,6 +109,7 @@
 		if (form.startsWith.trim()) body.startsWith = form.startsWith.trim();
 		if (form.merchantKey.trim()) body.merchantKey = form.merchantKey.trim();
 		if (form.accountId) body.accountId = form.accountId;
+		if (form.fromCategoryId) body.fromCategoryId = form.fromCategoryId;
 		const bounds = [form.min.trim(), form.max.trim()];
 		if (bounds.some(Boolean)) {
 			if (!form.currency) return { ok: false, message: t('rules.error.currency') };
@@ -154,9 +163,15 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
+		const from = categories.find((c) => c.id === form.fromCategoryId);
 		const name =
-			form.name.trim() || form.contains.trim() || form.startsWith.trim() || form.merchantKey.trim();
+			form.name.trim() ||
+			form.contains.trim() ||
+			form.startsWith.trim() ||
+			form.merchantKey.trim() ||
+			(from ? optionPath(from) : '');
 		if (!name) return void (error = t('rules.error.name'));
+		if (form.fromCategoryId && !form.shareWith) return void (error = t('rules.error.shareNeeded'));
 		if (!form.categoryId) return void (error = t('rules.error.category'));
 		const c = conditions();
 		if (!c.ok) return void (error = c.message);
@@ -208,6 +223,28 @@
 				{t('rules.merchantHint')}
 			</p>
 		</div>
+		{#if !householdId && households.list.length > 0}
+			<div class="grid gap-2 sm:col-span-2">
+				<Label for="rule-from-category">{t('rules.field.fromCategory')}</Label>
+				<CategorySelect
+					id="rule-from-category"
+					bind:value={
+						() => form.fromCategoryId,
+						(v) => {
+							form.fromCategoryId = v;
+							// such a rule only shares: with the one Household there is, unless another is picked
+							if (v && !form.shareWith && households.list.length === 1) {
+								form.shareWith = households.list[0].id;
+								form.categoryId = '';
+							}
+						}
+					}
+					options={categories}
+					empty={t('rules.anyCategory')}
+				/>
+				<p class="text-xs text-muted-foreground">{t('rules.fromCategory.hint')}</p>
+			</div>
+		{/if}
 		<div class="grid gap-2">
 			<Label for="rule-account">{t('rules.field.account')}</Label>
 			<select id="rule-account" class={SELECT_CLASS} bind:value={form.accountId}>

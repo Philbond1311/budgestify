@@ -4332,13 +4332,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pull down to sync. Budgestify reads your accounts, it cannot move money. Connecting happens on your server’s page."
+            "value" : "Pull down to sync. Budgestify reads your accounts, it cannot move money. Connecting happens on the page of Plaid, which stands between Budgestify and your bank."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tire vers le bas pour synchroniser. Budgestify lit tes comptes, il ne peut pas déplacer d’argent. La connexion se fait sur la page de ton serveur."
+            "value" : "Tire vers le bas pour synchroniser. Budgestify lit tes comptes, il ne peut pas déplacer d’argent. La connexion se fait sur la page de Plaid, l’intermédiaire avec ta banque."
           }
         }
       }
@@ -30959,6 +30959,23 @@
         }
       }
     },
+    "rules.anyCategory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Any category"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’importe quelle catégorie"
+          }
+        }
+      }
+    },
     "rules.applied" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31427,6 +31444,23 @@
         }
       }
     },
+    "rules.error.shareNeeded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick the Household to share the lines of this category with."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis le foyer avec qui partager les lignes de cette catégorie."
+          }
+        }
+      }
+    },
     "rules.field.account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31546,6 +31580,23 @@
         }
       }
     },
+    "rules.field.fromCategory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The category is"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La catégorie est"
+          }
+        }
+      }
+    },
     "rules.field.merchant" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31627,6 +31678,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La description commence par"
+          }
+        }
+      }
+    },
+    "rules.fromCategory.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As soon as a line goes in this category or one under it, by you or automatically, the rule shares it with the Household. Lines that are already in it are shared only when you apply the rules yourself."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dès qu’une ligne va dans cette catégorie ou une de ses sous-catégories, par toi ou automatiquement, la règle la partage avec le foyer. Celles qui y sont déjà ne sont partagées que si tu appliques les règles toi-même."
           }
         }
       }
@@ -32148,6 +32216,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "contient « %1$(text)@ »"
+          }
+        }
+      }
+    },
+    "rules.summary.fromCategory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the category is %1$(category)@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la catégorie est %1$(category)@"
           }
         }
       }
@@ -39762,13 +39847,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leg of a Transfer (%1$(amount)@). A Transfer cannot be edited: delete it and record it again."
+            "value" : "Leg of a Transfer (%1$(amount)@). Only its note and its tags can be edited: for the rest, delete it and record it again."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mouvement d’un transfert (%1$(amount)@). Un transfert ne se modifie pas : supprime-le et saisis-le à nouveau."
+            "value" : "Mouvement d’un transfert (%1$(amount)@). Seules sa note et ses étiquettes se modifient : pour le reste, supprime-le et saisis-le à nouveau."
           }
         }
       }

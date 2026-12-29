@@ -54,9 +54,12 @@ type Rule struct {
 	ChargeID    string
 	// ShareWith: a personal rule also shares the line with this Household, where its category then is.
 	ShareWith string
-	CreatedBy string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// FromCategory: only for a rule that shares, the personal category the line has (or one above it). Such a rule looks at
+	// lines once they have a category, whoever gave it.
+	FromCategory string
+	CreatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // RuleInput creates or replaces a Rule. HouseholdID is read on create only ("" = personal); a rule never moves.
@@ -75,6 +78,8 @@ type RuleInput struct {
 	CategoryID  string
 	ChargeID    string
 	ShareWith   string // personal rules only: the Household to share the line with
+	// FromCategory: with ShareWith only, the personal category the line must be in, or under
+	FromCategory string
 }
 
 // ApplyResult is what ApplyRules did (see RunResult).
@@ -83,7 +88,7 @@ type ApplyResult = RunResult
 func categorisationRule(r store.RuleRow) Rule {
 	out := Rule{ID: r.ID, HouseholdID: r.HouseholdID, OwnerUserID: r.OwnerUserID, Name: r.Name, Position: r.Position,
 		Contains: r.Contains, StartsWith: r.StartsWith, MerchantKey: r.MerchantKey, AccountID: r.AccountID, Sign: Sign(r.Sign), CategoryID: r.CategoryID,
-		ChargeID: r.ChargeID, ShareWith: r.ShareHouseholdID, CreatedBy: r.CreatedBy, CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), UpdatedAt: time.Unix(r.UpdatedAt, 0).UTC()}
+		ChargeID: r.ChargeID, ShareWith: r.ShareHouseholdID, FromCategory: r.FromCategoryID, CreatedBy: r.CreatedBy, CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), UpdatedAt: time.Unix(r.UpdatedAt, 0).UTC()}
 	bound := func(v *int64) *money.Amount {
 		if v == nil {
 			return nil
@@ -99,8 +104,12 @@ func categorisationRule(r store.RuleRow) Rule {
 }
 
 func matchingRule(r store.RuleRow) matching.Rule {
-	return matching.Rule{ID: r.ID, Contains: r.Contains, StartsWith: r.StartsWith, MerchantKey: r.MerchantKey, AccountID: r.AccountID, Sign: r.Sign,
+	return matching.Rule{ID: r.ID, Contains: r.Contains, StartsWith: r.StartsWith, MerchantKey: r.MerchantKey, AccountID: r.AccountID, CategoryID: r.FromCategoryID, Sign: r.Sign,
 		AmountCurrency: r.AmountCurrency, MinMinor: r.MinMinor, MaxMinor: r.MaxMinor}
+}
+
+func matchingLine(t store.TransactionRow) matching.Line {
+	return matching.Line{Description: t.Description, MerchantKey: t.MerchantKey, Minor: t.AmountMinor, Currency: t.Currency, AccountID: t.AccountID}
 }
 
 // rule reads a Rule the actor can see: their own, or one of their Households'.
@@ -141,7 +150,19 @@ func (s *Service) ruleRow(ctx context.Context, sc scope, in RuleInput, household
 		return r, invalid("categoryId: required")
 	}
 	row := store.RuleRow{HouseholdID: household, OwnerUserID: owner, Name: name, Contains: contains, StartsWith: starts,
-		MerchantKey: mkey, AccountID: in.AccountID, Sign: string(sign), CategoryID: in.CategoryID, ChargeID: in.ChargeID, ShareHouseholdID: in.ShareWith}
+		MerchantKey: mkey, AccountID: in.AccountID, Sign: string(sign), CategoryID: in.CategoryID, ChargeID: in.ChargeID, ShareHouseholdID: in.ShareWith, FromCategoryID: in.FromCategory}
+	if in.FromCategory != "" {
+		if in.ShareWith == "" && !conditionsOnly {
+			return r, invalid("fromCategoryId: only with shareWithHouseholdId")
+		}
+		c, err := sc.category(ctx, in.FromCategory)
+		if err != nil {
+			return r, err
+		}
+		if c.OwnerUserID != owner {
+			return r, invalid("fromCategoryId: not one of your personal categories")
+		}
+	}
 	if in.ShareWith != "" {
 		if owner == "" || owner != sc.actor {
 			return r, invalid("shareWithHouseholdId: only a personal rule shares, its User's own lines")
@@ -359,10 +380,11 @@ type ruleBook struct {
 	cache map[string][]store.RuleRow
 	// skipSharing passes over the rules that share the line: the next matching one applies.
 	skipSharing bool
+	parents     map[string]string // category → the one above it
 }
 
 func newRuleBook(l store.Ledger) *ruleBook {
-	return &ruleBook{l: l, cache: map[string][]store.RuleRow{}}
+	return &ruleBook{l: l, cache: map[string][]store.RuleRow{}, parents: map[string]string{}}
 }
 
 // forLine is the rules that apply to t, in priority order.
@@ -395,7 +417,7 @@ func (b *ruleBook) pick(ctx context.Context, t store.TransactionRow) (*store.Rul
 		}
 		rules = append(rules, matchingRule(r))
 	}
-	m, ok := matching.Apply(rules, matching.Line{Description: t.Description, MerchantKey: t.MerchantKey, Minor: t.AmountMinor, Currency: t.Currency, AccountID: t.AccountID})
+	m, ok := matching.Apply(rules, matchingLine(t))
 	if !ok {
 		return nil, nil
 	}

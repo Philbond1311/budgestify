@@ -700,6 +700,7 @@ func (s *Service) SyncAll(ctx context.Context) error {
 		return err
 	}
 	s.sweepFeeds(ctx)
+	s.finishHostedLeft(ctx)
 	due := s.now().Add(-SyncInterval).Unix()
 	for _, r := range rows {
 		if ctx.Err() != nil {
