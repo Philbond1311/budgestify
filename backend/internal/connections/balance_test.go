@@ -22,7 +22,7 @@ func (f *fixture) connectWith(user, item, typ string, b *connector.Balance, acco
 	f.t.Helper()
 	f.bank.AddItem("public-"+item, item, "Example Credit Union",
 		connector.Account{ID: "chq", Name: "Everyday", Type: typ, Currency: "CAD", Balance: b})
-	c := ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "public-"+item))
+	c := ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "", "public-"+item))
 	return ok[connections.Connection](f.t)(f.svc.MapAccounts(ctx, user, c.ID, []connections.Mapping{{ExternalID: "chq", AccountID: accountID}}))
 }
 
@@ -287,7 +287,7 @@ func TestAnAccountWithTwoMappingsHasNoBankBalance(t *testing.T) {
 	f.bank.AddItem("public-1", "item-1", "Example Credit Union",
 		connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD", Balance: bal(100000)},
 		connector.Account{ID: "sav", Name: "Savings", Type: "depository", Currency: "CAD", Balance: bal(5000)})
-	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-1"))
+	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-1"))
 	ok[connections.Connection](t)(f.svc.MapAccounts(ctx, "ann", c.ID, []connections.Mapping{
 		{ExternalID: "chq", AccountID: acc.ID}, {ExternalID: "sav", Ignore: true}}))
 	ok[connections.SyncResult](t)(f.sync("ann", c.ID))

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/Rombond/budgestify/backend/internal/connections"
+	"github.com/Rombond/budgestify/backend/internal/connector"
 	"github.com/Rombond/budgestify/backend/internal/ledger"
 )
 
@@ -49,7 +51,7 @@ func (s Server) connsOrErr() (*connections.Service, error) {
 }
 
 func connectionJSON(c connections.Connection) BankConnection {
-	out := BankConnection{Id: c.ID, InstitutionName: c.InstitutionName, Status: BankConnectionStatus(c.Status),
+	out := BankConnection{Id: c.ID, Connector: ptr(c.Connector), InstitutionName: c.InstitutionName, Status: BankConnectionStatus(c.Status),
 		ErrorCode: ptr(c.ErrorCode), CreatedAt: c.CreatedAt, Accounts: []BankConnectionAccount{}, Skipped: c.Skipped,
 		SkipReason: ptr(c.SkipReason)}
 	if c.Attention != "" {
@@ -102,31 +104,31 @@ func (s Server) ListConnections(ctx context.Context, _ ListConnectionsRequestObj
 }
 
 // CreateLinkToken starts a link flow.
-func (s Server) CreateLinkToken(ctx context.Context, _ CreateLinkTokenRequestObject) (CreateLinkTokenResponseObject, error) {
+func (s Server) CreateLinkToken(ctx context.Context, req CreateLinkTokenRequestObject) (CreateLinkTokenResponseObject, error) {
 	c, err := s.connsOrErr()
-	var tok string
+	var flow connections.LinkFlow
 	if err == nil {
-		tok, err = c.LinkToken(ctx, actor(ctx))
+		flow, err = c.LinkToken(ctx, actor(ctx), str(req.Params.Connector))
 	}
 	if err != nil {
 		code, body, err := connError(err)
 		return CreateLinkTokendefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
-	return CreateLinkToken200JSONResponse{LinkToken: tok, Connector: LinkTokenConnector(c.Provider())}, nil
+	return CreateLinkToken200JSONResponse{LinkToken: flow.Token, Connector: LinkTokenConnector(flow.Connector)}, nil
 }
 
 // CreateUpdateLinkToken starts an update-mode link flow.
 func (s Server) CreateUpdateLinkToken(ctx context.Context, req CreateUpdateLinkTokenRequestObject) (CreateUpdateLinkTokenResponseObject, error) {
 	c, err := s.connsOrErr()
-	var tok string
+	var flow connections.LinkFlow
 	if err == nil {
-		tok, err = c.UpdateLinkToken(ctx, actor(ctx), req.ConnectionId, req.Body != nil && flag(req.Body.AddInvestments))
+		flow, err = c.UpdateLinkToken(ctx, actor(ctx), req.ConnectionId, req.Body != nil && flag(req.Body.AddInvestments))
 	}
 	if err != nil {
 		code, body, err := connError(err)
 		return CreateUpdateLinkTokendefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
-	return CreateUpdateLinkToken200JSONResponse{LinkToken: tok, Connector: LinkTokenConnector(c.Provider())}, nil
+	return CreateUpdateLinkToken200JSONResponse{LinkToken: flow.Token, Connector: LinkTokenConnector(flow.Connector)}, nil
 }
 
 // StartHostedLink starts a link flow on the provider's own page.
@@ -144,7 +146,7 @@ func (s Server) StartHostedLink(ctx context.Context, req StartHostedLinkRequestO
 		code, body, err := connError(err)
 		return StartHostedLinkdefaultJSONResponse{StatusCode: code, Body: body}, err
 	}
-	return StartHostedLink201JSONResponse{Id: flow.ID, Url: flow.URL, Connector: HostedLinkConnector(c.Provider())}, nil
+	return StartHostedLink201JSONResponse{Id: flow.ID, Url: flow.URL, Connector: HostedLinkConnector(flow.Connector)}, nil
 }
 
 // FinishHostedLink reads the outcome of a hosted link flow.
@@ -166,12 +168,95 @@ func (s Server) FinishHostedLink(ctx context.Context, req FinishHostedLinkReques
 	return out, nil
 }
 
+// ListConnectors lists the connectors a bank can be linked with.
+func (s Server) ListConnectors(_ context.Context, _ ListConnectorsRequestObject) (ListConnectorsResponseObject, error) {
+	c, err := s.connsOrErr()
+	if err != nil {
+		code, body, err := connError(err)
+		return ListConnectorsdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	out := ListConnectors200JSONResponse{}
+	for _, e := range c.Connectors() {
+		_, investments := e.Connector.(connector.Investments)
+		x := ConnectorInfo{Id: e.ID, Name: e.Name, Flow: Token, Countries: []string{}, Investments: investments}
+		if _, ok := e.Connector.(connector.RedirectLinker); ok {
+			x.Flow, x.Countries = Redirect, e.Countries
+		}
+		out = append(out, x)
+	}
+	return out, nil
+}
+
+// ListConnectorBanks lists the banks of a country a connector links by redirection.
+func (s Server) ListConnectorBanks(ctx context.Context, req ListConnectorBanksRequestObject) (ListConnectorBanksResponseObject, error) {
+	c, err := s.connsOrErr()
+	var banks []connector.Bank
+	if err == nil {
+		banks, err = c.Banks(ctx, req.ConnectorId, req.Params.Country)
+	}
+	if err != nil {
+		code, body, err := connError(err)
+		return ListConnectorBanksdefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	out := ListConnectorBanks200JSONResponse{}
+	for _, b := range banks {
+		out = append(out, Bank{Id: b.ID, Name: b.Name})
+	}
+	return out, nil
+}
+
+// StartBankLogin opens a login on the bank's page. It comes back to the origin the request came from, which checkOrigin
+// has compared with this server's.
+func (s Server) StartBankLogin(ctx context.Context, req StartBankLoginRequestObject) (StartBankLoginResponseObject, error) {
+	c, err := s.connsOrErr()
+	_, r := rawHTTP(ctx)
+	origin, page := r.Header.Get("Origin"), ""
+	switch {
+	case err != nil:
+	case origin == "" || (req.Body.ConnectionId == nil) == (req.Body.Connector == nil || req.Body.BankId == nil):
+		err = ledger.ErrInvalid
+	case req.Body.ConnectionId != nil:
+		page, err = c.StartRelogin(ctx, actor(ctx), *req.Body.ConnectionId, origin)
+	default:
+		page, err = c.StartLogin(ctx, actor(ctx), *req.Body.Connector, *req.Body.BankId, origin)
+	}
+	if err != nil {
+		code, body, err := connError(err)
+		return StartBankLogindefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	return StartBankLogin201JSONResponse{Url: page}, nil
+}
+
+// FinishBankLogin ends a login once the bank has sent the browser back.
+func (s Server) FinishBankLogin(ctx context.Context, req FinishBankLoginRequestObject) (FinishBankLoginResponseObject, error) {
+	c, err := s.connsOrErr()
+	var res connections.HostedOutcome
+	if err == nil {
+		query, perr := url.ParseQuery(req.Body.Query)
+		if perr != nil {
+			err = ledger.ErrInvalid
+		} else {
+			res, err = c.FinishLogin(ctx, actor(ctx), query)
+		}
+	}
+	if err != nil {
+		code, body, err := connError(err)
+		return FinishBankLogindefaultJSONResponse{StatusCode: code, Body: body}, err
+	}
+	out := FinishBankLogin200JSONResponse{Finished: res.Finished}
+	if res.Connection != nil {
+		j := connectionJSON(*res.Connection)
+		out.Connection = &j
+	}
+	return out, nil
+}
+
 // CreateConnection finishes a link flow.
 func (s Server) CreateConnection(ctx context.Context, req CreateConnectionRequestObject) (CreateConnectionResponseObject, error) {
 	c, err := s.connsOrErr()
 	var conn connections.Connection
 	if err == nil {
-		conn, err = c.Create(ctx, actor(ctx), req.Body.PublicToken)
+		conn, err = c.Create(ctx, actor(ctx), str(req.Body.Connector), req.Body.PublicToken)
 	}
 	if err != nil {
 		code, body, err := connError(err)

@@ -12,6 +12,7 @@ import (
 type BankConnectionRow struct {
 	ID, UserID, Provider, ItemID, AccessToken, InstitutionName string
 	Status, ErrorCode, Cursor                                  string
+	BankID                                                     string // the Connector's id of the bank ("" when its window picks it)
 	LastSyncAt, LastAttemptAt                                  int64
 	Skipped                                                    int
 	SkipReason                                                 string
@@ -78,8 +79,8 @@ func (s *Store) InsertBankConnection(ctx context.Context, c BankConnectionRow, m
 		}
 		if _, err := l.q.ExecContext(ctx, `INSERT INTO bank_connections (id, user_id, provider, item_id, access_token,
 			institution_name, status, error_code, cursor, last_sync_at, last_attempt_at, skipped, skip_reason, created_at,
-			updated_at) VALUES (`+placeholders(15)+`)`, c.ID, c.UserID, c.Provider, c.ItemID, c.AccessToken, c.InstitutionName,
-			c.Status, c.ErrorCode, c.Cursor, c.LastSyncAt, c.LastAttemptAt, c.Skipped, c.SkipReason, c.CreatedAt, c.UpdatedAt); err != nil {
+			updated_at, bank_id) VALUES (`+placeholders(16)+`)`, c.ID, c.UserID, c.Provider, c.ItemID, c.AccessToken, c.InstitutionName,
+			c.Status, c.ErrorCode, c.Cursor, c.LastSyncAt, c.LastAttemptAt, c.Skipped, c.SkipReason, c.CreatedAt, c.UpdatedAt, c.BankID); err != nil {
 			return err
 		}
 		return l.PutBankAccounts(ctx, c.ID, c.Accounts)
@@ -157,7 +158,7 @@ func anys(ss []string) []any {
 
 const connCols = `id, user_id, provider, item_id, access_token, institution_name, status, error_code, cursor,
 	last_sync_at, last_attempt_at, skipped, skip_reason, created_at, updated_at, full_resync, resync_cursor, resync_generation,
-	investments_status, investments_error_code, holdings_attempt_at, holdings_sync_at, investments_enabled, holdings_skipped, holdings_skip_reason,
+	investments_status, investments_error_code, holdings_attempt_at, holdings_sync_at, investments_enabled, holdings_skipped, holdings_skip_reason, bank_id,
 	EXISTS (SELECT 1 FROM users u WHERE u.id = bank_connections.user_id AND u.disabled_at IS NOT NULL)`
 
 func (s *Store) bankConnections(ctx context.Context, where string, args ...any) ([]BankConnectionRow, error) {
@@ -171,7 +172,7 @@ func (s *Store) bankConnections(ctx context.Context, where string, args ...any) 
 		if err := rows.Scan(&c.ID, &c.UserID, &c.Provider, &c.ItemID, &c.AccessToken, &c.InstitutionName, &c.Status,
 			&c.ErrorCode, &c.Cursor, &c.LastSyncAt, &c.LastAttemptAt, &c.Skipped, &c.SkipReason, &c.CreatedAt, &c.UpdatedAt, &c.FullResync, &c.ResyncCursor, &c.ResyncGeneration,
 			&c.InvestmentsStatus, &c.InvestmentsErrorCode, &c.HoldingsAttemptAt, &c.HoldingsSyncAt,
-			&c.InvestmentsEnabled, &c.HoldingsSkipped, &c.HoldingsSkipReason, &c.UserDisabled); err != nil {
+			&c.InvestmentsEnabled, &c.HoldingsSkipped, &c.HoldingsSkipReason, &c.BankID, &c.UserDisabled); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}

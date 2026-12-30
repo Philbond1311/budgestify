@@ -29,7 +29,7 @@ func newCardFixture(t *testing.T) *cardFixture {
 	f.bank.AddItem("public-pay", "pay", "Example Credit Union",
 		connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD", Balance: bal(100000)},
 		connector.Account{ID: "card", Name: "Card", Type: "credit", Currency: "CAD", Balance: bal(-50000)})
-	c.conn = ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-pay"))
+	c.conn = ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-pay"))
 	c.conn = ok[connections.Connection](t)(f.svc.MapAccounts(ctx, "ann", c.conn.ID, []connections.Mapping{
 		{ExternalID: "chq", AccountID: c.chq.ID}, {ExternalID: "card", AccountID: c.card.ID}}))
 	c.syncs()

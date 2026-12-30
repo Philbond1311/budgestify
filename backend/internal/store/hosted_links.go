@@ -4,16 +4,16 @@ import "context"
 
 // HostedLinkRow is a row of hosted_links: a link flow on the provider's own page. LinkToken is sealed.
 type HostedLinkRow struct {
-	ID, UserID, LinkToken, ConnectionID string
-	AddInvestments, Done                bool
-	CreatedAt                           int64
+	ID, UserID, Provider, LinkToken, ConnectionID string
+	AddInvestments, Done                          bool
+	CreatedAt                                     int64
 }
 
-const hostedLinkCols = `id, user_id, link_token, COALESCE(connection_id, ''), add_investments, done, created_at`
+const hostedLinkCols = `id, user_id, provider, link_token, COALESCE(connection_id, ''), add_investments, done, created_at`
 
 func scanHostedLink(row interface{ Scan(...any) error }) (HostedLinkRow, error) {
 	var r HostedLinkRow
-	err := row.Scan(&r.ID, &r.UserID, &r.LinkToken, &r.ConnectionID, &r.AddInvestments, &r.Done, &r.CreatedAt)
+	err := row.Scan(&r.ID, &r.UserID, &r.Provider, &r.LinkToken, &r.ConnectionID, &r.AddInvestments, &r.Done, &r.CreatedAt)
 	return r, one(err)
 }
 
@@ -22,8 +22,8 @@ func (s *Store) InsertHostedLink(ctx context.Context, r HostedLinkRow, olderThan
 	if _, err := s.write.ExecContext(ctx, `DELETE FROM hosted_links WHERE created_at < ?`, olderThan); err != nil {
 		return err
 	}
-	_, err := s.write.ExecContext(ctx, `INSERT INTO hosted_links (id, user_id, link_token, connection_id, add_investments, done, created_at)
-		VALUES (`+placeholders(7)+`)`, r.ID, r.UserID, r.LinkToken, nullable(r.ConnectionID), r.AddInvestments, r.Done, r.CreatedAt)
+	_, err := s.write.ExecContext(ctx, `INSERT INTO hosted_links (id, user_id, provider, link_token, connection_id, add_investments, done, created_at)
+		VALUES (`+placeholders(8)+`)`, r.ID, r.UserID, r.Provider, r.LinkToken, nullable(r.ConnectionID), r.AddInvestments, r.Done, r.CreatedAt)
 	return err
 }
 

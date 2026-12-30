@@ -843,10 +843,11 @@ func (l Ledger) OrphanFeeds(ctx context.Context) ([]FeedRow, error) {
 	return out, rows.Err()
 }
 
-// FeedsNotOfProvider lists the feeds whose connection is not a live one of provider ("" matches none: every feed).
-func (l Ledger) FeedsNotOfProvider(ctx context.Context, provider string) ([]FeedRow, error) {
+// FeedsNotOfProvider lists the feeds whose connection is not a live one of providers (none: every feed).
+func (l Ledger) FeedsNotOfProvider(ctx context.Context, providers ...string) ([]FeedRow, error) {
+	providers = append(providers, "") // never a provider: the list is not empty
 	rows, err := l.q.QueryContext(ctx, `SELECT account_id, connection_id, as_of, synced_at, fed_since, known_from FROM investment_feeds
-		WHERE connection_id NOT IN (SELECT id FROM bank_connections WHERE provider = ?) ORDER BY account_id`, provider)
+		WHERE connection_id NOT IN (SELECT id FROM bank_connections WHERE provider IN (`+placeholders(len(providers))+`)) ORDER BY account_id`, anys(providers)...)
 	if err != nil {
 		return nil, err
 	}

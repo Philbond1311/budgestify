@@ -32,12 +32,12 @@ func newHoldingsFixture(t *testing.T) *holdingsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.svc = connections.New(f.st, f.led, f.bank, box, connections.Options{Now: f.clock, Holdings: pf})
+	f.svc = connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: f.bank}}, box, connections.Options{Now: f.clock, Holdings: pf})
 	h := &holdingsFixture{fixture: f, pf: pf, item: "item-inv"}
 	f.bank.AddItem("public-inv", h.item, "Example Broker",
 		connector.Account{ID: "tfsa", Name: "TFSA", Mask: "4321", Type: "investment", Subtype: "tfsa", Currency: "CAD"},
 		connector.Account{ID: "chq", Name: "Cash", Type: "depository", Subtype: "checking", Currency: "CAD"})
-	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-inv"))
+	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-inv"))
 	chq := f.account("ann", "", "Chequing")
 	c = ok[connections.Connection](t)(f.svc.MapAccounts(ctx, "ann", c.ID, []connections.Mapping{
 		{ExternalID: "tfsa", New: &connections.NewAccount{}}, {ExternalID: "chq", AccountID: chq.ID}}))
@@ -107,9 +107,9 @@ func TestNothingIsFetchedNorTakenOverWithoutTheUsersOptIn(t *testing.T) {
 		t.Fatalf("valuation = %+v", v)
 	}
 	// new links never ask for the Investments consent; only the explicit update-mode link does
-	ok[string](t)(h.svc.LinkToken(ctx, "ann"))
-	ok[string](t)(h.svc.UpdateLinkToken(ctx, "ann", h.conn.ID, false))
-	ok[string](t)(h.svc.UpdateLinkToken(ctx, "ann", h.conn.ID, true))
+	ok[connections.LinkFlow](t)(h.svc.LinkToken(ctx, "ann", ""))
+	ok[connections.LinkFlow](t)(h.svc.UpdateLinkToken(ctx, "ann", h.conn.ID, false))
+	ok[connections.LinkFlow](t)(h.svc.UpdateLinkToken(ctx, "ann", h.conn.ID, true))
 	if o := h.bank.LinkOpts; len(o) < 3 || o[len(o)-3].Investments || o[len(o)-2].Investments || !o[len(o)-1].Investments {
 		t.Fatalf("link options = %+v", o)
 	}
@@ -352,7 +352,7 @@ func TestNoInvestmentAccountMappedMeansNoProviderCall(t *testing.T) {
 	f := newFixture(t)
 	box, _ := secretbox.New(key(1))
 	pf := portfolio.New(f.st, f.led, portfolio.Options{Now: f.clock})
-	f.svc = connections.New(f.st, f.led, f.bank, box, connections.Options{Now: f.clock, Holdings: pf})
+	f.svc = connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: f.bank}}, box, connections.Options{Now: f.clock, Holdings: pf})
 	c := f.connect("ann", "item-1", f.account("ann", "", "Chequing").ID)
 	f.advance(2 * time.Minute)
 	ok[connections.Connection](t)(f.svc.EnableInvestments(ctx, "ann", c.ID))

@@ -28,7 +28,7 @@ const (
 )
 
 // HostedFlow is a link flow to open at URL.
-type HostedFlow struct{ ID, URL string }
+type HostedFlow struct{ ID, URL, Connector string }
 
 // HostedOutcome is where a HostedFlow stands. Connection is the one it made or updated, nil when it made none.
 type HostedOutcome struct {
@@ -37,15 +37,17 @@ type HostedOutcome struct {
 }
 
 // StartHosted starts a link flow on the provider's page: for a new connection, or with id for one of actor's, as
-// UpdateLinkToken.
+// UpdateLinkToken. ledger.ErrNotFound when the connector has no such page (it links by redirection): the apps then open the
+// server's web page, as they do with a server older than them.
 func (s *Service) StartHosted(ctx context.Context, actor, id string, addInvestments bool) (HostedFlow, error) {
-	access := ""
+	access, provider := "", ""
 	if id != "" {
 		r, err := s.ownActive(ctx, actor, id)
 		if err != nil {
 			return HostedFlow{}, err
 		}
-		if addInvestments && s.holdings == nil {
+		provider = r.Provider
+		if addInvestments && s.investmentsOf(r) == nil {
 			return HostedFlow{}, ErrInvestmentsUnavailable
 		}
 		if access, err = s.token(ctx, r); errors.Is(err, secretbox.ErrOpen) {
@@ -57,24 +59,24 @@ func (s *Service) StartHosted(ctx context.Context, actor, id string, addInvestme
 		if addInvestments {
 			return HostedFlow{}, fmt.Errorf("%w: addInvestments: only with connectionId", ledger.ErrInvalid)
 		}
-		existing, err := s.st.BankConnectionsOf(ctx, actor)
-		if err != nil {
+		if err := s.roomFor(ctx, actor); err != nil {
 			return HostedFlow{}, err
 		}
-		if len(existing) >= MaxConnections {
-			return HostedFlow{}, fmt.Errorf("%w: at most %d bank connections", ledger.ErrConflict, MaxConnections)
-		}
+	}
+	e, conn, err := s.tokenLinker(provider)
+	if err != nil {
+		return HostedFlow{}, err
 	}
 	if !s.links.allow(actor, s.now()) {
 		return HostedFlow{}, ErrThrottled
 	}
-	l, err := s.conn.HostedLink(ctx, actor, access, connector.LinkOptions{Investments: addInvestments, ReturnTo: HostedReturn})
+	l, err := conn.HostedLink(ctx, actor, access, connector.LinkOptions{Investments: addInvestments, ReturnTo: HostedReturn})
 	if err != nil {
 		return HostedFlow{}, providerError("hosted_link", err)
 	}
 	flow := uuid.Must(uuid.NewV7()).String()
 	now := s.now()
-	return HostedFlow{ID: flow, URL: l.URL}, s.st.InsertHostedLink(ctx, store.HostedLinkRow{ID: flow, UserID: actor, LinkToken: s.box.Seal(l.Token, flow),
+	return HostedFlow{ID: flow, URL: l.URL, Connector: e.ID}, s.st.InsertHostedLink(ctx, store.HostedLinkRow{ID: flow, UserID: actor, Provider: e.ID, LinkToken: s.box.Seal(l.Token, flow),
 		ConnectionID: id, AddInvestments: addInvestments, CreatedAt: now.Unix()}, now.Add(-hostedKept).Unix())
 }
 
@@ -109,14 +111,18 @@ func (s *Service) FinishHosted(ctx context.Context, actor, flow string) (HostedO
 	if err != nil {
 		return HostedOutcome{}, err
 	}
-	res, err := s.conn.HostedResult(ctx, tok)
+	_, conn, err := s.tokenLinker(r.Provider)
+	if err != nil {
+		return HostedOutcome{}, err
+	}
+	res, err := conn.HostedResult(ctx, tok)
 	if err != nil {
 		return HostedOutcome{}, providerError("hosted_result", err)
 	}
 	made := r.ConnectionID
 	switch {
 	case made == "" && len(res.PublicTokens) > 0:
-		c, err := s.Create(ctx, actor, res.PublicTokens[0])
+		c, err := s.Create(ctx, actor, r.Provider, res.PublicTokens[0])
 		if errors.Is(err, ledger.ErrConflict) || errors.Is(err, ledger.ErrInvalid) { // asking again would not change it
 			if cerr := s.st.CloseHostedLink(ctx, flow, ""); cerr != nil {
 				return HostedOutcome{}, cerr

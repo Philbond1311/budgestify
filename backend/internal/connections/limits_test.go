@@ -13,14 +13,14 @@ func TestNewConnectionsAndFullResyncsAreLimitedPerUser(t *testing.T) {
 	f := newFixture(t)
 	c := f.connect("bob", "item-b", f.account("bob", "", "Everyday").ID)
 	for range connections.LinksPerWindow {
-		if _, err := f.svc.Create(ctx, "ann", "invented"); !errors.Is(err, ledger.ErrInvalid) {
+		if _, err := f.svc.Create(ctx, "ann", "", "invented"); !errors.Is(err, ledger.ErrInvalid) {
 			t.Fatalf("invented token: %v", err)
 		}
 	}
-	if _, err := f.svc.Create(ctx, "ann", "invented"); !errors.Is(err, connections.ErrThrottled) {
+	if _, err := f.svc.Create(ctx, "ann", "", "invented"); !errors.Is(err, connections.ErrThrottled) {
 		t.Fatalf("past the limit: %v, want ErrThrottled", err)
 	}
-	if _, err := f.svc.Create(ctx, "bob", "invented"); !errors.Is(err, ledger.ErrInvalid) {
+	if _, err := f.svc.Create(ctx, "bob", "", "invented"); !errors.Is(err, ledger.ErrInvalid) {
 		t.Fatalf("another User: %v", err)
 	}
 	for range connections.SyncsPerWindow {
