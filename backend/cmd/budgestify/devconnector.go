@@ -32,3 +32,17 @@ func devConnector() *connector.Fake {
 	}
 	return f
 }
+
+// devConnectors are the connectors behind BUDGESTIFY_CONNECTOR=fake: devConnector, and three more invented banks behind a
+// login by redirection, whose page sends the browser straight back.
+func devConnectors() connector.Set {
+	var banks []connector.Bank
+	for i := 1; i <= 3; i++ {
+		banks = append(banks, connector.Bank{ID: fmt.Sprintf("fake-item-%d", i), Name: fmt.Sprintf("Fake Bank %d", i)})
+	}
+	return connector.Set{
+		{Info: connector.Info{ID: "fake", Name: "Fake"}, Connector: devConnector()},
+		{Info: connector.Info{ID: "fake-redirect", Name: "Fake (redirect)", Countries: []string{"FR"}},
+			Connector: connector.NewFakeRedirect(devConnector(), "FR", banks...)},
+	}
+}

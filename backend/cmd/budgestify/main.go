@@ -30,7 +30,6 @@ import (
 	"github.com/Rombond/budgestify/backend/internal/auth"
 	"github.com/Rombond/budgestify/backend/internal/config"
 	"github.com/Rombond/budgestify/backend/internal/connections"
-	"github.com/Rombond/budgestify/backend/internal/connector/plaid"
 	"github.com/Rombond/budgestify/backend/internal/fx"
 	"github.com/Rombond/budgestify/backend/internal/fx/fxhttp"
 	"github.com/Rombond/budgestify/backend/internal/ledger"
@@ -259,16 +258,16 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	provider := ""
+	var running []string
 	if conns != nil {
-		provider = conns.Provider()
+		running = conns.Connectors().IDs()
 		loops.Go(func() { syncLoop(loopCtx, conns) })
 	}
 	// Accounts fed by a connector that is not running would stay locked (no buy, sale or split): release them
-	if n, err := portfolioSvc.ReleaseFeedsExcept(ctx, provider); err != nil {
+	if n, err := portfolioSvc.ReleaseFeedsExcept(ctx, running...); err != nil {
 		slog.Error("release holdings feeds of a connector that is not running", "err", err)
 	} else if n > 0 {
-		slog.Warn("released investment accounts fed by a bank connector that is not running", "accounts", n, "running", provider)
+		slog.Warn("released investment accounts fed by a bank connector that is not running", "accounts", n, "running", running)
 	}
 
 	srv := &http.Server{
@@ -425,24 +424,6 @@ func sealingBox(ctx context.Context, cfg config.Config, st *store.Store) (*secre
 	}
 	slog.Info("secret key ready", "secret_key", origin)
 	return secretbox.New(key, cfg.Secret.Previous...)
-}
-
-// bankConnections is the Bank connections service, or nil (feature off, logged) without Plaid credentials.
-func bankConnections(cfg config.Config, led *ledger.Service, st *store.Store, box *secretbox.Box, pf *portfolio.Service) (*connections.Service, error) {
-	if cfg.FakeConnector {
-		slog.Warn("bank connections use the FAKE development connector: invented banks, no Plaid (BUDGESTIFY_CONNECTOR=fake)")
-		return connections.New(st, led, devConnector(), box, connections.Options{Provider: "fake", Holdings: pf}), nil
-	}
-	if !cfg.Plaid.Enabled() {
-		slog.Info("bank connections off: PLAID_CLIENT_ID and PLAID_SECRET are not set")
-		return nil, nil
-	}
-	pc, err := plaid.New(plaid.Config{ClientID: cfg.Plaid.ClientID, Secret: cfg.Plaid.Secret, Env: cfg.Plaid.Env})
-	if err != nil {
-		return nil, err
-	}
-	slog.Info("bank connections on", "provider", "plaid", "env", cfg.Plaid.Env)
-	return connections.New(st, led, pc, box, connections.Options{Provider: "plaid", Holdings: pf}), nil
 }
 
 // syncLoop syncs the Bank connections that are due a minute after start, then every connections.SyncTick.

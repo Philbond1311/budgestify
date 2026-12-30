@@ -107,7 +107,7 @@ func TestRefreshReplaysTheHistoryInBoundedStepsWithoutMovingTheCursor(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := connections.New(f.st, f.led, f.bank, box, connections.Options{Now: f.clock, ResyncPages: 1}) // 2 changes a step
+	svc := connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: f.bank}}, box, connections.Options{Now: f.clock, ResyncPages: 1}) // 2 changes a step
 	chq := f.account("ann", "", "Everyday")
 	c := f.connect("ann", "item-r", chq.ID)
 	ids := []string{"r1", "r2", "r3", "r4", "r5"}
@@ -169,7 +169,7 @@ func TestRefreshOnlyAddsDetailsAndNeverRewritesWhatAUserEditedOrImportsNewHistor
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := connections.New(f.st, f.led, f.bank, box, connections.Options{Now: f.clock, ResyncPages: 10})
+	svc := connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: f.bank}}, box, connections.Options{Now: f.clock, ResyncPages: 10})
 	chq := f.account("ann", "", "Everyday")
 	c := f.connect("ann", "item-e", chq.ID)
 	f.bank.Added("item-e", tx("e1", "chq", -1500, "2026-11-01", "IGA 8421"), tx("e2", "chq", -300, "2026-11-01", "SHOP TWO"))
@@ -238,7 +238,7 @@ func TestAFailedResyncStepNeverMarksTheConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := connections.New(f.st, f.led, f.bank, box, connections.Options{Now: f.clock})
+	svc := connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: f.bank}}, box, connections.Options{Now: f.clock})
 	chq := f.account("ann", "", "Everyday")
 	c := f.connect("ann", "item-f", chq.ID)
 	f.bank.Added("item-f", tx("f1", "chq", -100, "2026-11-01", "X"))

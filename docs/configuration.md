@@ -47,6 +47,7 @@ Off without a client id and secret. See [self-hosting](self-hosting.md#banks-wit
 | --- | --- | --- |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | none | Your own Plaid credentials |
 | `PLAID_ENV` | `sandbox` | `sandbox` or `production` |
+| `PLAID_COUNTRY_CODES` | `CA,US` | Countries whose banks Plaid offers, such as `FR,DE`. Your Plaid account must be enabled for each |
 | `BUDGESTIFY_CONNECTOR` | none | `fake` invents banks, for development. Never on a real server |
 
 ## Prices and exchange rates

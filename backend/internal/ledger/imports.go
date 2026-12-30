@@ -50,6 +50,8 @@ type ImportedLine struct {
 	CategoryPrimary, CategoryDetailed, CategoryConfidence string
 	CategoryVersion                                       string
 	OriginalDescription                                   string // the bank's own wording
+	// Listed: read again at every sync (connector.SyncPage.Listed). Once imported, the line is left as it is.
+	Listed bool
 }
 
 func (in ImportedLine) hasDetails() bool {
@@ -371,6 +373,8 @@ func (s *Service) importLine(ctx context.Context, sc scope, imp *importer, connI
 		return nil
 	case err != nil:
 		return err
+	case in.Listed:
+		return nil
 	case before.DeletedAt != 0:
 		res.Skipped[SkipDeleted]++
 	case before.AccountID != acc.ID:

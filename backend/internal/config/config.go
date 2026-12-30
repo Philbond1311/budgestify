@@ -84,6 +84,9 @@ type Secret struct {
 // Plaid is the Plaid API credentials and environment.
 type Plaid struct {
 	ClientID, Secret, Env string
+	// Countries, from PLAID_COUNTRY_CODES (comma-separated ISO 3166-1 alpha-2, default CA,US), are those whose banks Plaid
+	// Link offers. Plaid refuses a country the client is not enabled for.
+	Countries []string
 }
 
 // PlaidConnectHost is the one Plaid API origin the browser may call (Plaid Link), per PLAID_ENV; "" when Plaid is
@@ -193,6 +196,13 @@ func Load() (Config, error) {
 	}
 	if c.Plaid.Env != "sandbox" && c.Plaid.Env != "production" {
 		return Config{}, errors.New("PLAID_ENV must be sandbox or production")
+	}
+	for _, cc := range strings.Split(getenv("PLAID_COUNTRY_CODES", "CA,US"), ",") {
+		cc = strings.ToUpper(strings.TrimSpace(cc))
+		if len(cc) != 2 || cc[0] < 'A' || cc[0] > 'Z' || cc[1] < 'A' || cc[1] > 'Z' {
+			return Config{}, errors.New("PLAID_COUNTRY_CODES must be comma-separated two-letter country codes, such as FR,DE")
+		}
+		c.Plaid.Countries = append(c.Plaid.Countries, cc)
 	}
 	for _, h := range strings.Split(getenv("BUDGESTIFY_PUSH_HOSTS", ""), ",") {
 		if h = strings.TrimSpace(h); h != "" {

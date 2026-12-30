@@ -76,6 +76,17 @@ test('a bank is linked and its lines arrive', async ({ world: { ann } }) => {
 	await expect(ann.page.getByText('Grocery store')).toBeVisible();
 });
 
+test('a bank is linked on its own page, which comes back', async ({ world: { ann } }) => {
+	await ann.open('/settings/connections');
+	const page = ann.page;
+	await page.getByRole('button', { name: 'Connect a bank' }).first().click();
+	await page.getByLabel('Service').selectOption('fake-redirect');
+	await page.getByLabel('Bank', { exact: true }).selectOption('Fake Bank 2');
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	await expect(page).toHaveURL(/\/settings\/connections\/[^/]+\?new=1$/);
+	await expect(page.getByText('Chequing').first()).toBeVisible();
+});
+
 test('a Shared expense is settled by one and confirmed by the other', async ({
 	world: { ann, bob, household }
 }) => {

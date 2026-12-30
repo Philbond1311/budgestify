@@ -368,14 +368,14 @@ func (s *Service) release(ctx context.Context, l store.Ledger, accountID string)
 	return err
 }
 
-// ReleaseFeedsExcept releases every Account fed by a connection that is not a live one of provider ("" when no
+// ReleaseFeedsExcept releases every Account fed by a connection that is not a live one of providers (none when no
 // connection service runs: every feed). At startup it keeps Accounts from staying locked to a connector that is not
 // running (Plaid credentials removed, or the development connector switched on); a snapshot restores them once the
 // connector is back. It returns how many Accounts were released.
-func (s *Service) ReleaseFeedsExcept(ctx context.Context, provider string) (int, error) {
+func (s *Service) ReleaseFeedsExcept(ctx context.Context, providers ...string) (int, error) {
 	n := 0
 	err := s.st.LedgerWrite(ctx, func(l store.Ledger) error {
-		fs, err := l.FeedsNotOfProvider(ctx, provider)
+		fs, err := l.FeedsNotOfProvider(ctx, providers...)
 		for _, f := range fs {
 			if err != nil {
 				break

@@ -2763,9 +2763,97 @@ export interface paths {
         put?: never;
         /**
          * Start a link flow (a Plaid Link token)
-         * @description At most 10 link tokens per User in 10 minutes (429 `rate_limited`).
+         * @description At most 10 link tokens per User in 10 minutes (429 `rate_limited`). 404 `not_found` when the Connector, or every
+         *     one, links by redirection: see `startBankLogin`.
          */
         post: operations["createLinkToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Connectors a bank can be linked with (ADR 0029)
+         * @description In the order to offer them. 503 `connector_unavailable` when the server has none.
+         */
+        get: operations["listConnectors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connectors/{connectorId}/banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectorId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The banks of a country, for a Connector whose flow is `redirect`
+         * @description 404 `not_found` for a Connector whose own window picks the bank, 409 `connector_mismatch` for one that does not run.
+         */
+        get: operations["listConnectorBanks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/bank-logins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in to a bank on its own page (Connectors whose flow is `redirect`, web app only)
+         * @description Send the browser to `url`. It comes back on `/settings/connections/return` of the origin of this request, with a
+         *     query to give to `finishBankLogin`. With `connector` and `bankId` it links a new bank; with `connectionId` it logs in
+         *     to that Bank connection's bank again. Counts with the link tokens: at most 10 per User in 10 minutes (429
+         *     `rate_limited`). 409 `conflict` past 20 connections.
+         */
+        post: operations["startBankLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/bank-logins/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a login started with startBankLogin
+         * @description Stores the Bank connection the login made: map its accounts next. For a `connectionId`, sync it next. Asking again
+         *     gives the same answer, for an hour after the login started (404 after that, and for another User's). Finished without a
+         *     `connection`: the User gave up. 409 `conflict` when a new login shows none of the connection's accounts.
+         */
+        post: operations["finishBankLogin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2787,7 +2875,8 @@ export interface paths {
          *     `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
          *     links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
          *     minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
-         *     past 20 connections.
+         *     past 20 connections. 404 `not_found` when the Connector has no such page (its flow is `redirect`): open the server's
+         *     web page instead.
          */
         post: operations["startHostedLink"];
         delete?: never;
@@ -2835,7 +2924,7 @@ export interface paths {
         post?: never;
         /**
          * Unlink a bank
-         * @description 409 `connector_mismatch` for a connection made through another connector than the one the server runs
+         * @description 409 `connector_mismatch` for a connection made through a connector the server does not run
          *     (same for the link-token, accounts and sync routes). Removes the login at the provider, then the connection; imported Transactions stay. When the provider
          *     fails, the connection is deleted here anyway (its login stays at the provider, logged).
          */
@@ -3337,6 +3426,38 @@ export interface components {
              */
             connector: "plaid" | "fake";
         };
+        ConnectorInfo: {
+            id: string;
+            /** @description The provider's own name. */
+            name: string;
+            /**
+             * @description `token`: the provider's window picks the bank (`createLinkToken`, `startHostedLink`). `redirect`: pick the bank
+             *     with `listConnectorBanks`, then `startBankLogin`.
+             * @enum {string}
+             */
+            flow: "token" | "redirect";
+            /** @description ISO 3166-1 alpha-2 codes, for `redirect` only. */
+            countries: string[];
+            /** @description Whether it reads the holdings of investment accounts. */
+            investments: boolean;
+        };
+        Bank: {
+            id: string;
+            name: string;
+        };
+        /** @description Either `connector` and `bankId`, or `connectionId`. */
+        BankLoginRequest: {
+            connector?: string;
+            bankId?: string;
+            connectionId?: string;
+        };
+        BankLogin: {
+            url: string;
+        };
+        FinishBankLoginRequest: {
+            /** @description The query of the URL the browser came back on, as it is. */
+            query: string;
+        };
         HostedLinkRequest: {
             /** @description The Bank connection to log in to again; omitted links a new bank. */
             connectionId?: string;
@@ -3358,6 +3479,8 @@ export interface components {
         };
         CreateConnectionRequest: {
             publicToken: string;
+            /** @description The one the link token came from; omitted, the first whose flow is `token`. */
+            connector?: string;
         };
         UpdateLinkTokenRequest: {
             /** @description Ask for the Investments consent too (default false). */
@@ -3393,6 +3516,8 @@ export interface components {
         BankConnectionStatus: "ok" | "login_required" | "error";
         BankConnection: {
             id: string;
+            /** @description The id of the Connector it was made through (see `listConnectors`); absent from servers older than it. */
+            connector?: string;
             institutionName: string;
             status: components["schemas"]["BankConnectionStatus"];
             /**
@@ -9312,7 +9437,10 @@ export interface operations {
     };
     createLinkToken: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A Connector whose flow is `token`; omitted, the first one. */
+                connector?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9326,6 +9454,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkToken"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConnectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Connectors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorInfo"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConnectorBanks: {
+        parameters: {
+            query: {
+                /** @description One of the Connector's `countries`. */
+                country: string;
+            };
+            header?: never;
+            path: {
+                connectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The banks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bank"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startBankLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description The page to open. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankLogin"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    finishBankLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishBankLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description How it ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedLinkOutcome"];
                 };
             };
             default: components["responses"]["Error"];

@@ -55,6 +55,10 @@ Budgestify uses your own [Plaid](https://plaid.com) account. Set `PLAID_CLIENT_I
 not link a bank to try things out, use `PLAID_ENV=sandbox`. Two servers must never run on copies of the same database: both
 would sync the same logins.
 
+Outside Canada and the US, set `PLAID_COUNTRY_CODES` too, to countries your Plaid account is enabled for. Plaid's Trial plan is for the
+US and Canada only. Another aggregator can be added to the code: see
+[`backend/internal/connector/CLAUDE.md`](../backend/internal/connector/CLAUDE.md).
+
 ## Upgrade
 
 1. Set `BUDGESTIFY_BACKUP_DIR`, or copy the database first (below).

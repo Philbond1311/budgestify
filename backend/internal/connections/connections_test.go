@@ -64,7 +64,7 @@ func (f *fixture) service(c connector.Connector, k []byte, previous ...[]byte) *
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return connections.New(f.st, f.led, c, box, connections.Options{Now: f.clock})
+	return connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: c}}, box, connections.Options{Now: f.clock})
 }
 
 func ok[T any](t *testing.T) func(T, error) T {
@@ -93,7 +93,7 @@ func (f *fixture) connect(user, item, accountID string) connections.Connection {
 	f.t.Helper()
 	f.bank.AddItem("public-"+item, item, "Example Credit Union",
 		connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD"})
-	c := ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "public-"+item))
+	c := ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "", "public-"+item))
 	return ok[connections.Connection](f.t)(f.svc.MapAccounts(ctx, user, c.ID, []connections.Mapping{{ExternalID: "chq", AccountID: accountID}}))
 }
 
@@ -202,7 +202,7 @@ func TestTwinsStayTwoLinesAndAnAccountTakesOneLiveConnection(t *testing.T) {
 	ok[connections.SyncResult](t)(f.sync("ann", c1.ID))
 	// a second live connection onto the same Account would import every line twice: refused
 	f.bank.AddItem("public-item-2", "item-2", "Other", connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD"})
-	c2 := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-item-2"))
+	c2 := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-item-2"))
 	if _, err := f.svc.MapAccounts(ctx, "ann", c2.ID, []connections.Mapping{{ExternalID: "chq", AccountID: acc.ID}}); !errors.Is(err, connections.ErrAlreadyLinked) {
 		t.Fatalf("second link onto the account = %v", err)
 	}
@@ -310,9 +310,9 @@ func TestOneSyncPerConnectionAndManualSyncsAreRateLimited(t *testing.T) {
 		t.Fatalf("over the limit = %v", err)
 	}
 	for range connections.LinksPerWindow {
-		ok[string](t)(f.svc.LinkToken(ctx, "bob"))
+		ok[connections.LinkFlow](t)(f.svc.LinkToken(ctx, "bob", ""))
 	}
-	if _, err := f.svc.LinkToken(ctx, "bob"); !errors.Is(err, connections.ErrThrottled) {
+	if _, err := f.svc.LinkToken(ctx, "bob", ""); !errors.Is(err, connections.ErrThrottled) {
 		t.Fatalf("link tokens over the limit = %v", err)
 	}
 	f.advance(connections.RateWindow)
@@ -646,7 +646,7 @@ func TestTransferDetectionChecksTheCandidatesOwnWindowAndClearsTheirCategories(t
 		f.bank.AddItem("public-two", "item-two", "Example Credit Union",
 			connector.Account{ID: "a", Name: "A", Type: "depository", Currency: "CAD"},
 			connector.Account{ID: "b", Name: "B", Type: "depository", Currency: "CAD"})
-		c, err := f.svc.Create(ctx, "ann", "public-two")
+		c, err := f.svc.Create(ctx, "ann", "", "public-two")
 		if err != nil {
 			return c, err
 		}
@@ -742,7 +742,7 @@ func TestOtherConnectorRowsAreUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := connections.New(f.st, f.led, connector.NewFake(), box, connections.Options{Now: f.clock, Provider: "fake"})
+	other := connections.New(f.st, f.led, connector.Set{{Info: connector.Info{ID: "fake", Name: "Fake"}, Connector: connector.NewFake()}}, box, connections.Options{Now: f.clock})
 	f.advance(2 * time.Minute)
 	if _, err := other.Sync(ctx, "ann", c.ID); !errors.Is(err, connections.ErrWrongConnector) {
 		t.Fatalf("sync: %v", err)
@@ -833,7 +833,7 @@ func TestMappingAnAccountLaterImportsItsPast(t *testing.T) {
 	chq, sav := f.account("ann", "", "Everyday"), f.account("ann", "", "Savings")
 	f.bank.AddItem("public-h", "item-h", "Bank", connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD"},
 		connector.Account{ID: "sav", Name: "Savings", Type: "depository", Currency: "CAD"})
-	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-h"))
+	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-h"))
 	ok[connections.Connection](t)(f.svc.MapAccounts(ctx, "ann", c.ID, []connections.Mapping{{ExternalID: "chq", AccountID: chq.ID}, {ExternalID: "sav", Ignore: true}}))
 	f.bank.Added("item-h", tx("h1", "chq", -700, "2026-11-01", "SHOP"), tx("h2", "sav", 5000, "2026-11-01", "DEPOSIT"))
 	ok[connections.SyncResult](t)(f.sync("ann", c.ID))
@@ -885,7 +885,7 @@ func TestAnAccountMappedWhileAReplayRunsKeepsItsPast(t *testing.T) {
 		connector.Account{ID: "chq", Name: "Everyday", Type: "depository", Currency: "CAD"},
 		connector.Account{ID: "sav", Name: "Savings", Type: "depository", Currency: "CAD"},
 		connector.Account{ID: "inv", Name: "Card", Type: "credit card", Currency: "CAD"})
-	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "public-h"))
+	c := ok[connections.Connection](t)(f.svc.Create(ctx, "ann", "", "public-h"))
 	ok[connections.Connection](t)(f.svc.MapAccounts(ctx, "ann", c.ID, []connections.Mapping{
 		{ExternalID: "chq", AccountID: chq.ID}, {ExternalID: "sav", Ignore: true}, {ExternalID: "inv", Ignore: true}}))
 	f.bank.Added("item-h", tx("h1", "chq", -700, "2026-11-01", "SHOP"), tx("h2", "sav", 5000, "2026-11-01", "DEPOSIT"),

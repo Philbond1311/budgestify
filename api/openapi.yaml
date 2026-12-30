@@ -3608,8 +3608,18 @@ paths:
     post:
       operationId: createLinkToken
       summary: Start a link flow (a Plaid Link token)
-      description: At most 10 link tokens per User in 10 minutes (429 `rate_limited`).
+      description: |
+        At most 10 link tokens per User in 10 minutes (429 `rate_limited`). 404 `not_found` when the Connector, or every
+        one, links by redirection: see `startBankLogin`.
       tags: [connections]
+      parameters:
+        - name: connector
+          in: query
+          required: false
+          description: A Connector whose flow is `token`; omitted, the first one.
+          schema:
+            type: string
+            maxLength: 32
       responses:
         '200':
           description: The link token to open Plaid Link with.
@@ -3617,6 +3627,104 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LinkToken'
+        default:
+          $ref: '#/components/responses/Error'
+  /connectors:
+    get:
+      operationId: listConnectors
+      summary: The Connectors a bank can be linked with (ADR 0029)
+      description: In the order to offer them. 503 `connector_unavailable` when the server has none.
+      tags: [connections]
+      responses:
+        '200':
+          description: The Connectors.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConnectorInfo'
+        default:
+          $ref: '#/components/responses/Error'
+  /connectors/{connectorId}/banks:
+    parameters:
+      - name: connectorId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 32
+    get:
+      operationId: listConnectorBanks
+      summary: The banks of a country, for a Connector whose flow is `redirect`
+      description: 404 `not_found` for a Connector whose own window picks the bank, 409 `connector_mismatch` for one that does not run.
+      tags: [connections]
+      parameters:
+        - name: country
+          in: query
+          required: true
+          description: One of the Connector's `countries`.
+          schema:
+            type: string
+            pattern: '^[A-Z]{2}$'
+      responses:
+        '200':
+          description: The banks.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Bank'
+        default:
+          $ref: '#/components/responses/Error'
+  /connections/bank-logins:
+    post:
+      operationId: startBankLogin
+      summary: Log in to a bank on its own page (Connectors whose flow is `redirect`, web app only)
+      description: |
+        Send the browser to `url`. It comes back on `/settings/connections/return` of the origin of this request, with a
+        query to give to `finishBankLogin`. With `connector` and `bankId` it links a new bank; with `connectionId` it logs in
+        to that Bank connection's bank again. Counts with the link tokens: at most 10 per User in 10 minutes (429
+        `rate_limited`). 409 `conflict` past 20 connections.
+      tags: [connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankLoginRequest'
+      responses:
+        '201':
+          description: The page to open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BankLogin'
+        default:
+          $ref: '#/components/responses/Error'
+  /connections/bank-logins/finish:
+    post:
+      operationId: finishBankLogin
+      summary: End a login started with startBankLogin
+      description: |
+        Stores the Bank connection the login made: map its accounts next. For a `connectionId`, sync it next. Asking again
+        gives the same answer, for an hour after the login started (404 after that, and for another User's). Finished without a
+        `connection`: the User gave up. 409 `conflict` when a new login shows none of the connection's accounts.
+      tags: [connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinishBankLoginRequest'
+      responses:
+        '200':
+          description: How it ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostedLinkOutcome'
         default:
           $ref: '#/components/responses/Error'
   /connections/hosted-link:
@@ -3628,7 +3736,8 @@ paths:
         `budgestify://banks` when the flow ends, whatever its outcome; then call `finishHostedLink`. Without `connectionId` it
         links a new bank; with it, the same as `createUpdateLinkToken`. Counts with the link tokens: at most 10 per User in 10
         minutes (429 `rate_limited`). Its errors are those of `createLinkToken` and `createUpdateLinkToken`, and 409 `conflict`
-        past 20 connections.
+        past 20 connections. 404 `not_found` when the Connector has no such page (its flow is `redirect`): open the server's
+        web page instead.
       tags: [connections]
       requestBody:
         required: false
@@ -3690,7 +3799,7 @@ paths:
       operationId: deleteConnection
       summary: Unlink a bank
       description: |
-        409 `connector_mismatch` for a connection made through another connector than the one the server runs
+        409 `connector_mismatch` for a connection made through a connector the server does not run
         (same for the link-token, accounts and sync routes). Removes the login at the provider, then the connection; imported Transactions stay. When the provider
         fails, the connection is deleted here anyway (its login stays at the provider, logged).
       tags: [connections]
@@ -4507,6 +4616,72 @@ components:
           description: |
             `plaid`: open Plaid Link with the token. `fake`: the server runs the in-memory development connector
             (`BUDGESTIFY_CONNECTOR=fake`): no Plaid window, the User types a public token (`fake-1`…).
+    ConnectorInfo:
+      type: object
+      additionalProperties: false
+      required: [id, name, flow, countries, investments]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: The provider's own name.
+        flow:
+          type: string
+          enum: [token, redirect]
+          description: |
+            `token`: the provider's window picks the bank (`createLinkToken`, `startHostedLink`). `redirect`: pick the bank
+            with `listConnectorBanks`, then `startBankLogin`.
+        countries:
+          type: array
+          description: ISO 3166-1 alpha-2 codes, for `redirect` only.
+          items:
+            type: string
+        investments:
+          type: boolean
+          description: Whether it reads the holdings of investment accounts.
+    Bank:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    BankLoginRequest:
+      type: object
+      additionalProperties: false
+      description: Either `connector` and `bankId`, or `connectionId`.
+      properties:
+        connector:
+          type: string
+          maxLength: 32
+        bankId:
+          type: string
+          minLength: 1
+          maxLength: 191
+        connectionId:
+          type: string
+          minLength: 1
+          maxLength: 191
+    BankLogin:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+    FinishBankLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: The query of the URL the browser came back on, as it is.
     HostedLinkRequest:
       type: object
       additionalProperties: false
@@ -4549,6 +4724,10 @@ components:
           type: string
           minLength: 1
           maxLength: 512
+        connector:
+          type: string
+          maxLength: 32
+          description: The one the link token came from; omitted, the first whose flow is `token`.
     UpdateLinkTokenRequest:
       type: object
       additionalProperties: false
@@ -4596,6 +4775,9 @@ components:
       properties:
         id:
           type: string
+        connector:
+          type: string
+          description: The id of the Connector it was made through (see `listConnectors`); absent from servers older than it.
         institutionName:
           type: string
         status:

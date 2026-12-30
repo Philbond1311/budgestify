@@ -42,3 +42,4 @@
 | [0024](adr/0024-entries-sent-twice.md) | An entry sent twice is recorded once |
 | [0026](adr/0026-gain-history.md) | The gain over time starts when its cost is kept |
 | [0027](adr/0027-reported-operations.md) | What a bank reports of an investment Account's past |
+| [0029](adr/0029-several-connectors.md) | Several Connectors, and banks linked by redirection |

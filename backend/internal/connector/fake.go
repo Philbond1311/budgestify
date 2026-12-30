@@ -341,4 +341,8 @@ func (f *Fake) Remove(_ context.Context, accessToken string) error {
 	return nil
 }
 
-var _ Connector = (*Fake)(nil)
+var (
+	_ Connector   = (*Fake)(nil)
+	_ TokenLinker = (*Fake)(nil)
+	_ Investments = (*Fake)(nil)
+)

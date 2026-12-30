@@ -1,5 +1,5 @@
-// Package connector is the seam between Budgestify and an aggregator Connector (Plaid, ADR 0008): link a bank,
-// list its accounts, pull transaction changes with a cursor, unlink it. Adapters translate the provider's
+// Package connector is the seam between Budgestify and the aggregator Connectors (ADR 0008, 0029; CLAUDE.md here tells how
+// to add one): link a bank, list its accounts, pull transaction changes with a cursor, unlink it. Adapters translate the provider's
 // conventions (Plaid: a positive amount is an outflow) into the ledger's: Transaction.Amount is negative for an
 // outflow. Access tokens are opaque secrets: adapters never log them.
 package connector
@@ -7,6 +7,7 @@ package connector
 import (
 	"context"
 	"errors"
+	"net/url"
 	"time"
 
 	"github.com/Rombond/budgestify/backend/internal/money"
@@ -24,6 +25,8 @@ var (
 	ErrItemGone = errors.New("connection no longer exists at the provider")
 	// ErrBadPublicToken: the public token from the link flow is invalid or expired.
 	ErrBadPublicToken = errors.New("invalid public token")
+	// ErrLoginCancelled: the User gave up, or refused, on the bank's page.
+	ErrLoginCancelled = errors.New("bank login cancelled")
 	// ErrConsentRequired: the Item has no consent for Investments (ADDITIONAL_CONSENT_REQUIRED): an update-mode
 	// link that adds it is needed.
 	ErrConsentRequired = errors.New("investments consent required")
@@ -49,8 +52,10 @@ type Item struct {
 // Account is one account of a linked bank login. Currency is "" when the provider gives none (crypto, points).
 type Account struct {
 	ID, Name, Mask string
-	Type, Subtype  string // provider's (Plaid: depository/checking, credit/credit card, investment/tfsa…)
-	Currency       string
+	// Type and Subtype are in Plaid's vocabulary, which adapters translate to: depository (checking, savings), credit
+	// (credit card), loan (line of credit, mortgage…), investment (tfsa, rrsp, fhsa, crypto exchange…), other.
+	Type, Subtype string
+	Currency      string
 	// Balance is what the bank reports the account holds; nil when it gave none (or none the ledger can hold).
 	Balance *Balance
 }
@@ -80,7 +85,7 @@ type Transaction struct {
 	Pending       bool
 	// Provider's enrichment, "" when it gave none (ADR 0016): the merchant it recognised and its category guess.
 	// Plaid: merchant_name, merchant_entity_id, personal_finance_category primary / detailed / confidence_level
-	// (VERY_HIGH, HIGH, MEDIUM, LOW).
+	// (VERY_HIGH, HIGH, MEDIUM, LOW). Another adapter translates its categories to Plaid's, or leaves them "".
 	MerchantName, MerchantEntityID                        string
 	CategoryPrimary, CategoryDetailed, CategoryConfidence string
 	CategoryVersion                                       string // taxonomy version of the category, when reported
@@ -101,9 +106,12 @@ const (
 // SyncPage is one page of changes since a cursor. Removed lists transaction ids.
 type SyncPage struct {
 	Added, Modified []Transaction
-	Removed         []string
-	NextCursor      string
-	HasMore         bool
+	// Listed are transactions of a period read again at every sync, from a provider that tells no changes (see Window): the
+	// ones never seen are imported, those already imported are left as they are, whatever a User made of them.
+	Listed     []Transaction
+	Removed    []string
+	NextCursor string
+	HasMore    bool
 	// HistoryComplete: the provider has finished loading the account's whole history (Plaid:
 	// transactions_update_status HISTORICAL_UPDATE_COMPLETE). Until then older lines may still arrive, so a balance
 	// cannot be reconciled against the lines yet (ADR 0018).
@@ -176,8 +184,20 @@ type Movement struct {
 	Quantity, Price, Amount, Fees string
 }
 
-// Connector is an aggregator.
+// Connector is an aggregator: what every adapter does. How a bank is linked, and investments, are capabilities an
+// adapter adds: exactly one of TokenLinker and RedirectLinker, and Investments if the provider has them (ADR 0029).
 type Connector interface {
+	// Accounts lists the Item's institution and accounts. An account keeps its ID for as long as it is linked, a new
+	// login to the same bank included.
+	Accounts(ctx context.Context, accessToken string) (Accounts, error)
+	// Sync returns the changes after cursor ("" = from the beginning), one page at a time. The cursor is the adapter's own.
+	Sync(ctx context.Context, accessToken, cursor string) (SyncPage, error)
+	// Remove revokes the Item at the provider.
+	Remove(ctx context.Context, accessToken string) error
+}
+
+// TokenLinker links a bank in the provider's own window, which picks the bank and gives a public token (Plaid Link).
+type TokenLinker interface {
 	// LinkToken starts a link flow for userID; with accessToken it is update mode (log in again, same login, or
 	// with o.Investments add the Investments consent to that login).
 	LinkToken(ctx context.Context, userID, accessToken string, o LinkOptions) (string, error)
@@ -187,16 +207,24 @@ type Connector interface {
 	HostedResult(ctx context.Context, token string) (HostedResult, error)
 	// Exchange turns the link flow's public token into an Item.
 	Exchange(ctx context.Context, publicToken string) (Item, error)
-	// Accounts lists the Item's institution and accounts.
-	Accounts(ctx context.Context, accessToken string) (Accounts, error)
-	// Sync returns the changes after cursor ("" = from the beginning), one page at a time.
-	Sync(ctx context.Context, accessToken, cursor string) (SyncPage, error)
+}
+
+// RedirectLinker links a bank the User picks here first, on a page that sends the browser back (European open banking).
+type RedirectLinker interface {
+	// Banks lists the banks of a country (ISO 3166-1 alpha-2, one of Info.Countries).
+	Banks(ctx context.Context, country string) ([]Bank, error)
+	// StartLogin opens a login to a bank. It serves a new login to a linked bank too: the provider then gives a new Item.
+	StartLogin(ctx context.Context, r LoginRequest) (Login, error)
+	// FinishLogin turns what came back in the return URL's query into an Item. ErrLoginCancelled: the User gave up.
+	FinishLogin(ctx context.Context, token string, query url.Values) (Item, error)
+}
+
+// Investments reads the investment accounts.
+type Investments interface {
 	// Holdings returns the Holdings snapshot of the given investment accounts of the Item (none: all of them).
 	// ErrConsentRequired, ErrProductsNotSupported and ErrNotReady are the errors callers act on.
 	Holdings(ctx context.Context, accessToken string, accountIDs []string) (HoldingsSnapshot, error)
 	// Movements returns what happened in the given investment accounts of the Item from..to (YYYY-MM-DD, inclusive), as far
 	// back as the institution tells. Its errors are those of Holdings.
 	Movements(ctx context.Context, accessToken string, accountIDs []string, from, to string) ([]Movement, error)
-	// Remove revokes the Item at the provider.
-	Remove(ctx context.Context, accessToken string) error
 }

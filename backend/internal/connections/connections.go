@@ -85,8 +85,9 @@ var (
 	ErrProvider = errors.New("provider failed")
 	// ErrBusy: this connection is syncing already.
 	ErrBusy = errors.New("sync in progress")
-	// ErrWrongConnector: the connection was made through another connector than the one running (the server
-	// was switched between Plaid and the development connector): it is left untouched.
+	// ErrWrongConnector: the connection was made through a connector that does not run (its credentials were removed, or
+	// the server was switched to the development connector): it is left untouched. Also a link flow asked of a connector
+	// that does not run.
 	ErrWrongConnector = errors.New("bank connection belongs to another connector")
 	// ErrRelinkRequired: the connection's access token cannot be decrypted (key lost): unlink and link again.
 	ErrRelinkRequired = errors.New("bank connection must be linked again")
@@ -95,7 +96,7 @@ var (
 	ErrAlreadyLinked = errors.New("account already linked to another bank connection")
 	// ErrSyncTimeout: the sync ran out of time; nothing was applied.
 	ErrSyncTimeout = errors.New("sync timed out")
-	// ErrInvestmentsUnavailable: Plaid Investments is not enabled for this server's Plaid client.
+	// ErrInvestmentsUnavailable: Plaid Investments is not enabled for this server's Plaid client, or the connector reads none.
 	ErrInvestmentsUnavailable = errors.New("investments are not enabled for this Plaid client")
 	// ErrThrottled: the User asked too often (RateWindow).
 	ErrThrottled = errors.New("too many requests")
@@ -104,6 +105,7 @@ var (
 // Connection is a Bank connection as its User sees it (never its access token).
 type Connection struct {
 	ID, InstitutionName, Status string
+	Connector                   string // the id of the Connector it was made through
 	ErrorCode                   string
 	LastSyncAt                  time.Time // zero: never
 	// Skipped lines of the last successful sync and their most common reason (ledger.Skip*).
@@ -172,7 +174,6 @@ type SyncResult struct {
 
 // Options configure the Service.
 type Options struct {
-	Provider string // "plaid" (default) or "fake"
 	// ResyncPages is the pages one full re-sync step reads (DefaultResyncPages when 0).
 	ResyncPages int
 	Now         func() time.Time
@@ -184,9 +185,8 @@ type Options struct {
 type Service struct {
 	st        *store.Store
 	led       *ledger.Service
-	conn      connector.Connector
+	conns     connector.Set
 	box       *secretbox.Box
-	provider  string
 	resync    int
 	holdings  HoldingsSink
 	now       func() time.Time
@@ -198,18 +198,15 @@ type Service struct {
 	refreshes *window
 }
 
-// New is the service; box seals access tokens.
-func New(st *store.Store, led *ledger.Service, conn connector.Connector, box *secretbox.Box, o Options) *Service {
+// New is the service of the connectors in conns (a valid Set); box seals access tokens.
+func New(st *store.Store, led *ledger.Service, conns connector.Set, box *secretbox.Box, o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
-	}
-	if o.Provider == "" {
-		o.Provider = "plaid"
 	}
 	if o.ResyncPages <= 0 {
 		o.ResyncPages = DefaultResyncPages
 	}
-	return &Service{st: st, led: led, conn: conn, box: box, provider: o.Provider, resync: o.ResyncPages, holdings: o.Holdings, now: o.Now, busy: map[string]bool{},
+	return &Service{st: st, led: led, conns: conns, box: box, resync: o.ResyncPages, holdings: o.Holdings, now: o.Now, busy: map[string]bool{},
 		syncs: newWindow(SyncsPerWindow, RateWindow), links: newWindow(LinksPerWindow, RateWindow),
 		creates: newWindow(LinksPerWindow, RateWindow), refreshes: newWindow(SyncsPerWindow, RateWindow)}
 }
@@ -261,7 +258,7 @@ func (s *Service) unlock(id string) {
 }
 
 func (s *Service) connectionOf(r store.BankConnectionRow) Connection {
-	c := Connection{ID: r.ID, InstitutionName: r.InstitutionName, Status: r.Status, ErrorCode: r.ErrorCode,
+	c := Connection{ID: r.ID, Connector: r.Provider, InstitutionName: r.InstitutionName, Status: r.Status, ErrorCode: r.ErrorCode,
 		CreatedAt: time.Unix(r.CreatedAt, 0).UTC(), Accounts: []BankAccount{}, Skipped: r.Skipped, SkipReason: r.SkipReason,
 		Resyncing: r.FullResync, Attention: AttentionOf(r, s.now()), Investments: Investments{Enabled: r.InvestmentsEnabled, Status: r.InvestmentsStatus, ErrorCode: r.InvestmentsErrorCode,
 			Skipped: r.HoldingsSkipped, SkipReason: r.HoldingsSkipReason}}
@@ -338,10 +335,10 @@ func (s *Service) own(ctx context.Context, actor, id string) (store.BankConnecti
 	return r, err
 }
 
-// ownActive is own for an operation that talks to the connector: a row of another provider is refused.
+// ownActive is own for an operation that talks to the connector: a row of one that does not run is refused.
 func (s *Service) ownActive(ctx context.Context, actor, id string) (store.BankConnectionRow, error) {
 	r, err := s.own(ctx, actor, id)
-	if err == nil && r.Provider != s.provider {
+	if _, runs := s.conns.Get(r.Provider); err == nil && !runs {
 		return r, ErrWrongConnector
 	}
 	return r, err
@@ -361,89 +358,151 @@ func (s *Service) token(ctx context.Context, r store.BankConnectionRow) (string,
 	return tok, nil
 }
 
-// Provider is the connector's name: "plaid", or "fake" for the development connector.
-func (s *Service) Provider() string { return s.provider }
+// Connectors lists the connectors the server runs.
+func (s *Service) Connectors() connector.Set { return s.conns }
 
-// LinkToken starts a link flow for a new connection.
-func (s *Service) LinkToken(ctx context.Context, actor string) (string, error) {
-	if !s.links.allow(actor, s.now()) {
-		return "", ErrThrottled
+// tokenLinker is the connector id ("": the first one there is) that links a bank with a token. ErrWrongConnector: it does
+// not run; ledger.ErrNotFound: it, or every one, links by redirection only.
+func (s *Service) tokenLinker(id string) (connector.Entry, connector.TokenLinker, error) {
+	if e, runs := s.conns.Get(id); runs {
+		if l, ok := e.Connector.(connector.TokenLinker); ok {
+			return e, l, nil
+		}
+		return e, nil, ledger.ErrNotFound
 	}
-	t, err := s.conn.LinkToken(ctx, actor, "", connector.LinkOptions{})
+	if id != "" {
+		return connector.Entry{}, nil, ErrWrongConnector
+	}
+	for _, e := range s.conns {
+		if l, ok := e.Connector.(connector.TokenLinker); ok {
+			return e, l, nil
+		}
+	}
+	return connector.Entry{}, nil, ledger.ErrNotFound
+}
+
+// connOf is the connector of a connection (ErrWrongConnector: it does not run).
+func (s *Service) connOf(r store.BankConnectionRow) (connector.Connector, error) {
+	e, runs := s.conns.Get(r.Provider)
+	if !runs {
+		return nil, ErrWrongConnector
+	}
+	return e.Connector, nil
+}
+
+// investmentsOf is how the investments of a connection are read (nil: its connector cannot, or the feature is off).
+func (s *Service) investmentsOf(r store.BankConnectionRow) connector.Investments {
+	if e, runs := s.conns.Get(r.Provider); runs && s.holdings != nil {
+		i, _ := e.Connector.(connector.Investments)
+		return i
+	}
+	return nil
+}
+
+// LinkFlow is a token to open the window of a Connector with.
+type LinkFlow struct{ Token, Connector string }
+
+// LinkToken starts a link flow for a new connection, with the connector id ("": the default one).
+func (s *Service) LinkToken(ctx context.Context, actor, id string) (LinkFlow, error) {
+	e, l, err := s.tokenLinker(id)
 	if err != nil {
-		return "", providerError("link_token", err)
+		return LinkFlow{}, err
 	}
-	return t, nil
+	if !s.links.allow(actor, s.now()) {
+		return LinkFlow{}, ErrThrottled
+	}
+	t, err := l.LinkToken(ctx, actor, "", connector.LinkOptions{})
+	if err != nil {
+		return LinkFlow{}, providerError("link_token", err)
+	}
+	return LinkFlow{Token: t, Connector: e.ID}, nil
 }
 
 // UpdateLinkToken starts an update-mode link flow for one of actor's connections: log in to the bank again, or
 // with addInvestments add the Investments consent to the same login (no new Item is ever created).
-func (s *Service) UpdateLinkToken(ctx context.Context, actor, id string, addInvestments bool) (string, error) {
+func (s *Service) UpdateLinkToken(ctx context.Context, actor, id string, addInvestments bool) (LinkFlow, error) {
 	r, err := s.ownActive(ctx, actor, id)
 	if err != nil {
-		return "", err
+		return LinkFlow{}, err
 	}
-	if addInvestments && s.holdings == nil {
-		return "", ErrInvestmentsUnavailable
+	e, l, err := s.tokenLinker(r.Provider)
+	if err != nil {
+		return LinkFlow{}, err
+	}
+	if addInvestments && s.investmentsOf(r) == nil {
+		return LinkFlow{}, ErrInvestmentsUnavailable
 	}
 	if !s.links.allow(actor, s.now()) {
-		return "", ErrThrottled
+		return LinkFlow{}, ErrThrottled
 	}
 	tok, err := s.token(ctx, r)
 	if errors.Is(err, secretbox.ErrOpen) {
-		return "", ErrRelinkRequired
+		return LinkFlow{}, ErrRelinkRequired
 	}
 	if err != nil {
-		return "", err
+		return LinkFlow{}, err
 	}
-	t, err := s.conn.LinkToken(ctx, actor, tok, connector.LinkOptions{Investments: addInvestments})
+	t, err := l.LinkToken(ctx, actor, tok, connector.LinkOptions{Investments: addInvestments})
 	if err != nil {
-		return "", providerError("link_token_update", err)
+		return LinkFlow{}, providerError("link_token_update", err)
 	}
-	return t, nil
+	return LinkFlow{Token: t, Connector: e.ID}, nil
 }
 
-// Create exchanges the link flow's public token and stores the connection with its accounts, all not decided
-// yet. ErrConflict: the User has MaxConnections already (checked before the exchange, so no Item is spent, and
-// again when storing: the new Item is then removed), or this Item is already connected (kept: it is that one).
-// ErrThrottled past LinksPerWindow tries: each one is a call to the provider with the server's credentials.
-func (s *Service) Create(ctx context.Context, actor, publicToken string) (Connection, error) {
-	existing, err := s.st.BankConnectionsOf(ctx, actor)
+// Create exchanges the public token of a link flow of the connector id ("": the default one) and stores the connection with
+// its accounts, all not decided yet. ErrConflict: the User has MaxConnections already (checked before the exchange, so no
+// Item is spent, and again when storing: the new Item is then removed), or this Item is already connected (kept: it is that
+// one). ErrThrottled past LinksPerWindow tries: each one is a call to the provider with the server's credentials.
+func (s *Service) Create(ctx context.Context, actor, id, publicToken string) (Connection, error) {
+	e, l, err := s.tokenLinker(id)
 	if err != nil {
 		return Connection{}, err
 	}
-	if len(existing) >= MaxConnections {
-		return Connection{}, fmt.Errorf("%w: at most %d bank connections", ledger.ErrConflict, MaxConnections)
+	if err := s.roomFor(ctx, actor); err != nil {
+		return Connection{}, err
 	}
 	if !s.creates.allow(actor, s.now()) {
 		return Connection{}, ErrThrottled
 	}
-	item, err := s.conn.Exchange(ctx, publicToken)
+	item, err := l.Exchange(ctx, publicToken)
 	if errors.Is(err, connector.ErrBadPublicToken) {
 		return Connection{}, fmt.Errorf("%w: publicToken", ledger.ErrInvalid)
 	}
 	if err != nil {
 		return Connection{}, providerError("exchange", err)
 	}
-	accs, err := s.conn.Accounts(ctx, item.AccessToken)
+	return s.keep(ctx, actor, e, item, "")
+}
+
+// roomFor is ErrConflict when actor has MaxConnections already.
+func (s *Service) roomFor(ctx context.Context, actor string) error {
+	existing, err := s.st.BankConnectionsOf(ctx, actor)
+	if err == nil && len(existing) >= MaxConnections {
+		return fmt.Errorf("%w: at most %d bank connections", ledger.ErrConflict, MaxConnections)
+	}
+	return err
+}
+
+// keep stores a new Item as a connection of actor, or removes it at the provider when it cannot.
+func (s *Service) keep(ctx context.Context, actor string, e connector.Entry, item connector.Item, bankID string) (Connection, error) {
+	accs, err := e.Connector.Accounts(ctx, item.AccessToken)
 	if err != nil {
-		s.removeQuietly(item.AccessToken)
+		removeQuietly(e.Connector, item.AccessToken)
 		return Connection{}, providerError("accounts", err)
 	}
 	now := s.now().Unix()
 	id := uuid.Must(uuid.NewV7()).String()
-	row := store.BankConnectionRow{ID: id, UserID: actor, Provider: s.provider, ItemID: item.ID,
+	row := store.BankConnectionRow{ID: id, UserID: actor, Provider: e.ID, ItemID: item.ID, BankID: bankID,
 		AccessToken: s.box.Seal(item.AccessToken, id), InstitutionName: clip(accs.InstitutionName, 191), Status: StatusOK,
 		CreatedAt: now, UpdatedAt: now, Accounts: accountRows(accs.List)}
 	if err := s.st.InsertBankConnection(ctx, row, MaxConnections); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			return Connection{}, fmt.Errorf("%w: this bank login is already connected", ledger.ErrConflict)
 		}
+		removeQuietly(e.Connector, item.AccessToken)
 		if errors.Is(err, store.ErrTooMany) {
-			s.removeQuietly(item.AccessToken)
 			return Connection{}, fmt.Errorf("%w: at most %d bank connections", ledger.ErrConflict, MaxConnections)
 		}
-		s.removeQuietly(item.AccessToken)
 		return Connection{}, err
 	}
 	if err := s.recogniseShared(ctx, row); err != nil {
@@ -452,10 +511,10 @@ func (s *Service) Create(ctx context.Context, actor, publicToken string) (Connec
 	return s.Connection(ctx, actor, id)
 }
 
-func (s *Service) removeQuietly(accessToken string) {
+func removeQuietly(c connector.Connector, accessToken string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.conn.Remove(ctx, accessToken); err != nil {
+	if err := c.Remove(ctx, accessToken); err != nil {
 		slog.Warn("remove unused bank login", "code", errorCode(err))
 	}
 }
@@ -642,6 +701,10 @@ func (s *Service) Delete(ctx context.Context, actor, id string) error {
 		return ErrBusy
 	}
 	defer s.unlock(id)
+	conn, err := s.connOf(r)
+	if err != nil {
+		return err
+	}
 	tok, err := s.token(ctx, r)
 	switch {
 	case errors.Is(err, secretbox.ErrOpen):
@@ -649,7 +712,7 @@ func (s *Service) Delete(ctx context.Context, actor, id string) error {
 	case err != nil:
 		return err
 	default:
-		if err := s.conn.Remove(ctx, tok); err != nil && !errors.Is(err, connector.ErrItemGone) {
+		if err := conn.Remove(ctx, tok); err != nil && !errors.Is(err, connector.ErrItemGone) {
 			// deleted here anyway, so its Accounts are free again; the login stays at the provider
 			slog.Warn("bank connection deleted without revoking its provider login", "connection", id, "code", errorCode(err))
 		}
@@ -690,7 +753,7 @@ func (s *Service) Sync(ctx context.Context, actor, id string) (SyncResult, error
 	return SyncResult{Connection: c, ImportResult: res}, err
 }
 
-// SyncAll syncs every connection due (last attempt older than SyncInterval) that is not waiting for its User
+// SyncAll syncs every connection due (last attempt older than SyncInterval, or than its connector's own) that is not waiting for its User
 // (login required, accounts not decided, unreadable token) nor syncing already, and of a disabled User only what feeds
 // joint Accounts; failures are recorded on the
 // connection and logged, never returned.
@@ -701,14 +764,19 @@ func (s *Service) SyncAll(ctx context.Context) error {
 	}
 	s.sweepFeeds(ctx)
 	s.finishHostedLeft(ctx)
-	due := s.now().Add(-SyncInterval).Unix()
 	for _, r := range rows {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if r.Provider != s.provider || dormant(r) {
+		e, runs := s.conns.Get(r.Provider)
+		if !runs || dormant(r) {
 			continue
 		}
+		every := SyncInterval
+		if e.SyncInterval > 0 {
+			every = e.SyncInterval
+		}
+		due := s.now().Add(-every).Unix()
 		s.recogniseLocked(ctx, r)
 		unreadableWait := r.ErrorCode == TokenUnreadable && r.LastAttemptAt > s.now().Add(-unreadableRetry).Unix()
 		// not for a disabled User: finishing it would lose the past of the personal Accounts that wait
@@ -842,11 +910,15 @@ func (s *Service) run(ctx context.Context, r store.BankConnectionRow, resync boo
 }
 
 func (s *Service) syncLocked(ctx context.Context, r store.BankConnectionRow, resync bool) (ledger.ImportResult, error) {
+	conn, err := s.connOf(r)
+	if err != nil {
+		return ledger.ImportResult{}, err
+	}
 	tok, err := s.token(ctx, r)
 	if err != nil {
 		return ledger.ImportResult{}, err
 	}
-	accs, err := s.conn.Accounts(ctx, tok)
+	accs, err := conn.Accounts(ctx, tok)
 	if err != nil {
 		return ledger.ImportResult{}, fromProvider{err}
 	}
@@ -894,7 +966,7 @@ func (s *Service) syncLocked(ctx context.Context, r store.BankConnectionRow, res
 		if pages == maxPages {
 			return ledger.ImportResult{}, fromProvider{&connector.Error{Code: "TOO_MANY_PAGES"}}
 		}
-		page, err := s.conn.Sync(ctx, tok, cursor)
+		page, err := conn.Sync(ctx, tok, cursor)
 		if errors.Is(err, connector.ErrCursorReset) && restarts < maxRestarts {
 			restarts++
 			cursor, lines, pending, removed, pages, pre = restartAt, nil, nil, nil, -1, map[string]int{}
@@ -903,14 +975,15 @@ func (s *Service) syncLocked(ctx context.Context, r store.BankConnectionRow, res
 		if err != nil {
 			return ledger.ImportResult{}, fromProvider{err}
 		}
-		for _, t := range append(page.Added, page.Modified...) {
+		changes := append(page.Added, page.Modified...)
+		for i, t := range append(changes, page.Listed...) {
 			acc, ok := target[t.AccountID]
 			if !ok {
 				continue // ignored account
 			}
 			if t.Pending { // shown apart, imported once posted (under its posted id)
 				if t.Unsupported == "" {
-					pending = append(pending, ledger.ImportedLine{ExternalID: s.provider + ":" + t.ID, AccountID: acc, Amount: t.Amount,
+					pending = append(pending, ledger.ImportedLine{ExternalID: r.Provider + ":" + t.ID, AccountID: acc, Amount: t.Amount,
 						Date: ledger.Date(t.Date), Description: t.Description, MerchantName: t.MerchantName})
 				}
 				continue
@@ -919,14 +992,14 @@ func (s *Service) syncLocked(ctx context.Context, r store.BankConnectionRow, res
 				pre[t.Unsupported]++
 				continue
 			}
-			lines = append(lines, ledger.ImportedLine{ExternalID: s.provider + ":" + t.ID, AccountID: acc,
+			lines = append(lines, ledger.ImportedLine{ExternalID: r.Provider + ":" + t.ID, AccountID: acc,
 				Amount: t.Amount, Date: ledger.Date(t.Date), Description: t.Description, MerchantName: t.MerchantName,
 				MerchantEntityID: t.MerchantEntityID, CategoryPrimary: t.CategoryPrimary,
 				CategoryDetailed: t.CategoryDetailed, CategoryConfidence: t.CategoryConfidence, CategoryVersion: t.CategoryVersion,
-				OriginalDescription: t.OriginalDescription})
+				OriginalDescription: t.OriginalDescription, Listed: i >= len(changes)})
 		}
 		for _, id := range page.Removed {
-			removed = append(removed, s.provider+":"+id)
+			removed = append(removed, r.Provider+":"+id)
 		}
 		cursor, more, historyComplete = page.NextCursor, page.HasMore, page.HistoryComplete
 		if !page.HasMore || (resync && pages+1 == s.resync) {
@@ -1032,7 +1105,7 @@ func (s *Service) EnableInvestments(ctx context.Context, actor, id string) (Conn
 	if err != nil {
 		return Connection{}, err
 	}
-	if s.holdings == nil {
+	if s.investmentsOf(r) == nil {
 		return Connection{}, ErrInvestmentsUnavailable
 	}
 	if !s.syncs.allow(actor, s.now()) {
@@ -1123,7 +1196,11 @@ func (s *Service) syncHoldings(ctx context.Context, r store.BankConnectionRow) {
 		ext = append(ext, e)
 	}
 	sort.Strings(ext)
-	snap, err := s.conn.Holdings(ctx, tok, ext)
+	inv := s.investmentsOf(cur)
+	if inv == nil {
+		return
+	}
+	snap, err := inv.Holdings(ctx, tok, ext)
 	switch {
 	case err == nil:
 	case errors.Is(err, connector.ErrConsentRequired):
@@ -1188,7 +1265,7 @@ func (s *Service) syncHoldings(ctx context.Context, r store.BankConnectionRow) {
 		return
 	}
 	record(InvestmentsOK, "", true)
-	s.syncMovements(ctx, cur, tok, ext, targets)
+	s.syncMovements(ctx, inv, cur, tok, ext, targets)
 }
 
 // movementsBack is how far back movements are asked for: what the provider keeps at most.
@@ -1196,9 +1273,9 @@ const movementsBack = 2 // years
 
 // syncMovements records what moved in the connection's investment accounts (ADR 0027). They only tell the past, so a failure
 // is logged and changes nothing: the next Holdings sync asks again.
-func (s *Service) syncMovements(ctx context.Context, r store.BankConnectionRow, tok string, ext []string, targets map[string]string) {
+func (s *Service) syncMovements(ctx context.Context, inv connector.Investments, r store.BankConnectionRow, tok string, ext []string, targets map[string]string) {
 	to := s.now().UTC()
-	ms, err := s.conn.Movements(ctx, tok, ext, to.AddDate(-movementsBack, 0, 1).Format(time.DateOnly), to.Format(time.DateOnly))
+	ms, err := inv.Movements(ctx, tok, ext, to.AddDate(-movementsBack, 0, 1).Format(time.DateOnly), to.Format(time.DateOnly))
 	if err != nil {
 		slog.Info("bank connection investment movements failed", "connection", r.ID, "code", errorCode(err))
 		return

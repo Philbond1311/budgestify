@@ -2,6 +2,8 @@
 import type { components } from '#lib/api/schema.js';
 import type { Account } from '#lib/ledger/data.js';
 
+export type ConnectorInfo = components['schemas']['ConnectorInfo'];
+export type Bank = components['schemas']['Bank'];
 export type BankConnection = components['schemas']['BankConnection'];
 export type BankAccount = components['schemas']['BankConnectionAccount'];
 export type AccountMapping = components['schemas']['AccountMapping'];

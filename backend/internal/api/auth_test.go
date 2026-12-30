@@ -72,7 +72,8 @@ type envCfg struct {
 	noConnections                bool // the server has no Plaid configuration
 	noRelay                      bool // the server has no Push relay
 	requireTwoFactor             bool
-	issuer                       string // overrides the fake provider's URL (an unreachable provider)
+	connectors                   connector.Set // instead of a Fake named plaid alone
+	issuer                       string        // overrides the fake provider's URL (an unreachable provider)
 }
 
 func newEnv(t *testing.T, oidc, autoCreate bool) *env {
@@ -128,7 +129,11 @@ func newEnvWith(t *testing.T, cfg envCfg) *env {
 	e.prices = portfolio.NewFakePrices()
 	e.prices.Now = e.clock.now
 	e.portfolio = portfolio.New(st, led, portfolio.Options{Prices: e.prices, Now: e.clock.now})
-	e.conns = connections.New(st, led, e.bank, box, connections.Options{Now: e.clock.now, Holdings: e.portfolio})
+	set := cfg.connectors
+	if set == nil {
+		set = connector.Set{{Info: connector.Info{ID: "plaid", Name: "Plaid"}, Connector: e.bank}}
+	}
+	e.conns = connections.New(st, led, set, box, connections.Options{Now: e.clock.now, Holdings: e.portfolio})
 	if cfg.noConnections {
 		e.conns = nil
 	}

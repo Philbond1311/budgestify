@@ -72,7 +72,11 @@ func New(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg, base: base, http: h}, nil
 }
 
-var _ connector.Connector = (*Client)(nil)
+var (
+	_ connector.Connector   = (*Client)(nil)
+	_ connector.TokenLinker = (*Client)(nil)
+	_ connector.Investments = (*Client)(nil)
+)
 
 // apiError is Plaid's error body.
 type apiError struct {

@@ -15,7 +15,7 @@ func (f *fixture) jointBank(user, item, ownMask string) connections.Connection {
 	f.bank.AddItem("public-"+item, item, "Example Credit Union",
 		connector.Account{ID: item + "-own", Name: "Everyday", Mask: ownMask, Type: "depository", Subtype: "checking", Currency: "CAD"},
 		connector.Account{ID: item + "-joint", Name: "Everyday", Mask: "4183", Type: "depository", Subtype: "checking", Currency: "CAD"})
-	return ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "public-"+item))
+	return ok[connections.Connection](f.t)(f.svc.Create(ctx, user, "", "public-"+item))
 }
 
 // jointLines are the joint account's lines as login item shows them: bob (folio 012492) pays in, twice the same amount

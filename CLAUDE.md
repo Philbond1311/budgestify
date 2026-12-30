@@ -2,7 +2,7 @@
 
 Self-hosted household budget app: Go backend, SvelteKit web app (PWA), later native iOS and Android. License AGPL-3.0.
 
-- `backend/` Go, see `backend/CLAUDE.md`. `frontend/` SvelteKit SPA, see `frontend/CLAUDE.md`. `locales/` messages shared by every client (English is the source). `deployments/` Dockerfile and compose. `docs/adr/` decisions. `dev/` throwaway spikes, never imported.
+- `backend/` Go, see `backend/CLAUDE.md` (adding a bank aggregator: `backend/internal/connector/CLAUDE.md`). `frontend/` SvelteKit SPA, see `frontend/CLAUDE.md`. `locales/` messages shared by every client (English is the source). `deployments/` Dockerfile and compose. `docs/adr/` decisions. `dev/` throwaway spikes, never imported.
 - `api/openapi.yaml` is the source of truth (spec-first). Change it, then `make generate`: Go server types and the TS client are regenerated, never hand-edited. CI fails on drift.
 - `make dev | generate | lint | test | build`. CI runs the same checks plus a Docker build.
 - `.env` at the root holds secrets (PLAID_*): never print, log or commit it.

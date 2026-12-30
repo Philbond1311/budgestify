@@ -4,6 +4,7 @@
 	import { toast } from 'svelte-sonner';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { api } from '#lib/api/client.js';
+	import BankPicker from '#lib/components/app/bank-picker.svelte';
 	import FormError from '#lib/components/app/form-error.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -12,6 +13,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { undecidedCount, type BankConnection } from '#lib/connections/mapping.js';
 	import { openLink } from '#lib/connections/plaid.js';
+	import type { ConnectorInfo } from '#lib/connections/mapping.js';
 	import { formatDate } from '#lib/i18n/format.js';
 	import { pageTitle, t } from '#lib/i18n/index.svelte.js';
 	import { request } from '#lib/ledger/request.js';
@@ -25,7 +27,11 @@
 	const working = new SvelteSet<string>();
 	let confirming = $state('');
 	/** A link flow waiting for a public token typed by hand: the server runs its test connector (no Plaid). */
-	let devLink = $state<{ updating: string; addInvestments: boolean } | null>(null);
+	let devLink = $state<{
+		updating: string;
+		addInvestments: boolean;
+		connector?: string;
+	} | null>(null);
 	let devToken = $state('');
 
 	async function load() {
@@ -37,8 +43,45 @@
 	}
 	void load();
 
+	/** What the server can link a bank with; empty while unknown, which goes on as with a single window. */
+	let connectors = $state.raw<ConnectorInfo[]>([]);
+	async function loadConnectors() {
+		const res = await request(api.GET('/connectors'));
+		if (res.ok) connectors = res.data;
+	}
+	void loadConnectors();
+	let picking = $state(false);
+
+	/** A new bank: straight to the provider's window when it is the only way, else the User picks first. */
+	function add() {
+		if (connectors.length > 1 || connectors[0]?.flow === 'redirect') {
+			devLink = null;
+			picking = true;
+		} else void connect();
+	}
+	function connectorOf(c: BankConnection): ConnectorInfo | undefined {
+		return connectors.find((x) => x.id === c.connector);
+	}
+	function login(c: BankConnection) {
+		if (connectorOf(c)?.flow === 'redirect') void leave({ connectionId: c.id });
+		else void connect(c.id);
+	}
+
+	/** Leaves for the bank's own page, which comes back on ./return. */
+	async function leave(body: { connector: string; bankId: string } | { connectionId: string }) {
+		busy = true;
+		error = '';
+		const res = await request(api.POST('/connections/bank-logins', { body }));
+		if (res.ok) {
+			location.assign(res.data.url);
+			return;
+		}
+		error = res.message;
+		busy = false;
+	}
+
 	/** Starts a link flow: a new bank, or (updating set) a new login for a connection. */
-	async function connect(updating = '', addInvestments = false) {
+	async function connect(updating = '', addInvestments = false, connector?: string) {
 		busy = true;
 		error = '';
 		try {
@@ -48,7 +91,7 @@
 							params: { path: { connectionId: updating } },
 							body: addInvestments ? { addInvestments: true } : undefined
 						})
-					: api.POST('/connections/link-token')
+					: api.POST('/connections/link-token', { params: { query: { connector } } })
 			);
 			if (!res.ok) {
 				error = res.message;
@@ -56,7 +99,7 @@
 			}
 			const token = res.data.linkToken;
 			if (res.data.connector === 'fake') {
-				devLink = { updating, addInvestments };
+				devLink = { updating, addInvestments, connector };
 				devToken = '';
 				return;
 			}
@@ -67,14 +110,20 @@
 				error = t('bank.error.linkScript');
 				return;
 			}
-			if ('publicToken' in outcome) await finishLink(outcome.publicToken, updating, addInvestments);
+			if ('publicToken' in outcome)
+				await finishLink(outcome.publicToken, updating, addInvestments, connector);
 			else if ('failed' in outcome) error = t('bank.error.linkFailed');
 		} finally {
 			busy = false;
 		}
 	}
 
-	async function finishLink(publicToken: string, updating: string, addInvestments = false) {
+	async function finishLink(
+		publicToken: string,
+		updating: string,
+		addInvestments = false,
+		connector?: string
+	) {
 		if (updating && addInvestments) {
 			await enableInvestments(updating);
 			return;
@@ -83,7 +132,7 @@
 			await sync(updating);
 			return;
 		}
-		const res = await request(api.POST('/connections', { body: { publicToken } }));
+		const res = await request(api.POST('/connections', { body: { publicToken, connector } }));
 		if (!res.ok) {
 			error = res.message;
 			return;
@@ -98,12 +147,12 @@
 	async function submitDev(e: SubmitEvent) {
 		e.preventDefault();
 		if (!devLink) return;
-		const { updating, addInvestments } = devLink;
+		const { updating, addInvestments, connector } = devLink;
 		busy = true;
 		error = '';
 		devLink = null;
 		try {
-			await finishLink(devToken.trim() || 'unused', updating, addInvestments);
+			await finishLink(devToken.trim() || 'unused', updating, addInvestments, connector);
 		} finally {
 			busy = false;
 		}
@@ -161,7 +210,7 @@
 		else error = res.message;
 		await load();
 		// the token can no longer be read: the bank is linked again from scratch
-		if (res.ok && thenConnect) await connect();
+		if (res.ok && thenConnect) add();
 	}
 
 	const SKIP_REASONS = ['no_currency', 'no_symbol', 'bad_quantity'] as const;
@@ -180,6 +229,7 @@
 		const s = c.investments?.status;
 		return (
 			hasInvestments(c) &&
+			connectorOf(c)?.investments !== false &&
 			c.status !== 'login_required' &&
 			c.errorCode !== 'TOKEN_UNREADABLE' &&
 			(!c.investments?.enabled || s === 'consent_required' || s === 'not_supported')
@@ -199,13 +249,29 @@
 
 <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
 	<h1 class="text-3xl font-semibold tracking-tight">{t('bank.title')}</h1>
-	<Button onclick={() => connect()} disabled={busy || connections === null}>
+	<Button onclick={add} disabled={busy || connections === null}>
 		{busy ? t('common.loading') : t('bank.connect')}
 	</Button>
 </div>
 <p class="mb-6 text-sm text-muted-foreground">{t('bank.description')}</p>
 
 <FormError message={error} />
+
+{#if picking}
+	<BankPicker
+		{connectors}
+		{busy}
+		oncancel={() => (picking = false)}
+		onpick={(connector, bankId) => {
+			if (bankId) {
+				void leave({ connector, bankId });
+				return;
+			}
+			picking = false;
+			void connect('', false, connector);
+		}}
+	/>
+{/if}
 
 {#if devLink}
 	<Card.Root class="mb-6">
@@ -348,7 +414,7 @@
 										{t('bank.relink')}
 									</Button>
 								{:else if c.status === 'login_required'}
-									<Button disabled={busy || working.has(c.id)} onclick={() => connect(c.id)}>
+									<Button disabled={busy || working.has(c.id)} onclick={() => login(c)}>
 										{t('bank.relogin')}
 									</Button>
 								{:else}
