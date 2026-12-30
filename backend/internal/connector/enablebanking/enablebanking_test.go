@@ -178,7 +178,7 @@ func TestAccountsAndBalances(t *testing.T) {
 		{"balance_type":"ITAV","reference_date":"2026-11-18","balance_amount":{"currency":"EUR","amount":"1500.00"}},
 		{"balance_type":"CLBD","reference_date":"2026-11-16","balance_amount":{"currency":"EUR","amount":"900.00"}},
 		{"balance_type":"CLBD","reference_date":"2026-11-17","balance_amount":{"currency":"EUR","amount":"1000.10"}}]}`)
-	// a deferred debit card (BPCE): what is owed now is a negative available balance, dated of the coming statement
+	// a deferred debit card (BPCE): its negative available balance is purchases that come as lines at the statement
 	f.answers["GET /accounts/u-card/balances"] = say(200, `{"balances":[
 		{"balance_type":"ITAV","reference_date":"2026-11-30","balance_amount":{"currency":"EUR","amount":"-120.50"}},
 		{"balance_type":"PRCD","reference_date":"2026-10-31","balance_amount":{"currency":"EUR","amount":"-1500.00"}}]}`)
@@ -187,17 +187,25 @@ func TestAccountsAndBalances(t *testing.T) {
 		t.Fatalf("accounts = %+v, %v", accs, err)
 	}
 	cur, card := accs.List[0], accs.List[1]
-	if cur.ID != "ffaa2207735d2c2d63968dca83ec54b4" || cur.Name != "Compte courant" || cur.Mask != "1234" || cur.Type != "depository" || cur.Subtype != "checking" || cur.Currency != "EUR" {
+	if cur.ID != "d746f459f8a1d4ea921b8404983e77f4" || cur.Name != "Compte courant" || cur.Mask != "1234" || cur.Type != "depository" || cur.Subtype != "checking" || cur.Currency != "EUR" {
 		t.Errorf("current = %+v", cur)
 	}
-	if b := cur.Balance; b == nil || b.Current.Minor() != 100010 || b.Available.Minor() != 150000 || b.AsOf.Format(time.DateOnly) != "2026-11-17" {
+	if b := cur.Balance; b == nil || b.Current.Minor() != 100010 || b.Available.Minor() != 150000 || b.AsOf.Format(time.DateOnly) != "2026-11-17" || b.ClosedOn != "2026-11-17" {
 		t.Errorf("current balance = %+v", b)
 	}
 	if card.Name != "Carte" || card.Mask != "9876" || card.Type != "credit" {
 		t.Errorf("card = %+v", card)
 	}
-	if b := card.Balance; b == nil || b.Current.Minor() != -12050 || b.Limit.Minor() != 200000 || !b.AsOf.IsZero() {
-		t.Errorf("card balance = %+v", b)
+	if card.Balance != nil {
+		t.Errorf("card balance = %+v", card.Balance)
+	}
+
+	f.answers["GET /accounts/u-card/balances"] = say(200, `{"balances":[{"balance_type":"ITBD","balance_amount":{"currency":"EUR","amount":"-80"}}]}`)
+	if accs, err = c.Accounts(ctx, item.AccessToken); err != nil {
+		t.Fatal(err)
+	}
+	if b := accs.List[1].Balance; b == nil || b.Current.Minor() != -8000 || b.Limit.Minor() != 200000 || !b.AsOf.IsZero() || b.ClosedOn != "" {
+		t.Errorf("booked card balance = %+v", b)
 	}
 
 	// credit left on a card says nothing of what is owed; an account whose balance fails is still there
@@ -229,7 +237,7 @@ func TestSyncReadsThePagesThenOverlaps(t *testing.T) {
 		}
 		return 422, `{"error":"WRONG_CONTINUATION_KEY"}`
 	}
-	p, err := c.Sync(ctx, item.AccessToken, "")
+	p, err := c.Sync(ctx, item.AccessToken, "", nil)
 	if err != nil || len(p.Listed) != 3 || p.HasMore || !p.HistoryComplete || p.NextCursor != "2026-11-18" {
 		t.Fatalf("page = %+v, %v", p, err)
 	}
@@ -237,7 +245,7 @@ func TestSyncReadsThePagesThenOverlaps(t *testing.T) {
 		t.Errorf("first query = %s", q)
 	}
 	a, b := p.Listed[0], p.Listed[1]
-	if a.AccountID != "ffaa2207735d2c2d63968dca83ec54b4" || a.Amount.Minor() != -1234 || a.Date != "2026-11-10" || a.Description != "CB Boulangerie 08/11" || a.MerchantName != "Boulangerie" || a.Pending {
+	if a.AccountID != "d746f459f8a1d4ea921b8404983e77f4" || a.Amount.Minor() != -1234 || a.Date != "2026-11-10" || a.Description != "CB Boulangerie 08/11" || a.MerchantName != "Boulangerie" || a.Pending {
 		t.Errorf("debit = %+v", a)
 	}
 	if b.Amount.Minor() != 200000 || b.Description != "Employeur" {
@@ -248,7 +256,7 @@ func TestSyncReadsThePagesThenOverlaps(t *testing.T) {
 	}
 
 	f.answers[cur] = say(200, nothing)
-	if _, err := c.Sync(ctx, item.AccessToken, "2026-11-17"); err != nil {
+	if _, err := c.Sync(ctx, item.AccessToken, "2026-11-17", nil); err != nil {
 		t.Fatal(err)
 	}
 	if q := f.queries[cur][2].Encode(); q != "date_from=2026-11-07&date_to=2026-11-18" {
@@ -266,8 +274,39 @@ func TestSyncTakesWhatThereIsWhenThePeriodIsRefused(t *testing.T) {
 		}
 		return 200, `{"transactions":[{"entry_reference":"1","transaction_amount":{"currency":"EUR","amount":"1"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-10"}]}`
 	}
-	if p, err := c.Sync(ctx, item.AccessToken, "2026-11-17"); err != nil || len(p.Listed) != 1 {
+	if p, err := c.Sync(ctx, item.AccessToken, "2026-11-17", nil); err != nil || len(p.Listed) != 1 {
 		t.Fatalf("page = %+v, %v", p, err)
+	}
+}
+
+func TestAnAccountThatCouldNotBeReadIsReadFromWhereItStopped(t *testing.T) {
+	f, c := newFake(t)
+	item := linked(t, f, c, "u1")
+	f.answers["GET /accounts/u-cur/transactions"] = say(200, nothing)
+	const card = "GET /accounts/u-card/transactions"
+	refused := say(400, `{"error":"ASPSP_ACCOUNT_NOT_ACCESSIBLE"}`)
+	for _, x := range []struct{ cursor, from string }{{"2026-10-20", "2026-10-10"}, {"", "2024-11-18"}} {
+		f.answers[card] = refused
+		cursor := x.cursor
+		for range 2 { // the day it was last read is kept as long as it takes
+			p, err := c.Sync(ctx, item.AccessToken, cursor, nil)
+			if err != nil || len(p.Removed) != 0 || !strings.HasPrefix(p.NextCursor, "2026-11-18 ") {
+				t.Fatalf("page = %+v, %v", p, err)
+			}
+			cursor = p.NextCursor
+		}
+		f.answers[card] = say(200, nothing)
+		p, err := c.Sync(ctx, item.AccessToken, cursor, nil)
+		if err != nil || p.NextCursor != "2026-11-18" || len(p.Removed) != 0 {
+			t.Fatalf("page = %+v, %v", p, err)
+		}
+		q, others := f.queries[card], f.queries["GET /accounts/u-cur/transactions"]
+		if got := q[len(q)-1].Get("date_from"); got != x.from {
+			t.Errorf("after %q: read from %s, want %s", x.cursor, got, x.from)
+		}
+		if got := others[len(others)-1].Get("date_from"); got != "2026-11-08" {
+			t.Errorf("the other account is read from %s", got)
+		}
 	}
 }
 
@@ -277,12 +316,12 @@ func TestDeferredCardPurchasesArePendingThenBookedUnderOneID(t *testing.T) {
 	f.answers["GET /accounts/u-cur/transactions"] = say(200, nothing)
 	const card = "GET /accounts/u-card/transactions"
 	f.answers[card] = say(200, `{"transactions":[{"entry_reference":"20261112-1","transaction_amount":{"currency":"EUR","amount":"30"},"credit_debit_indicator":"DBIT","status":"OTHR","value_date":"2026-11-30","transaction_date":"2026-11-12","remittance_information":["Train"]}]}`)
-	p, err := c.Sync(ctx, item.AccessToken, "")
+	p, err := c.Sync(ctx, item.AccessToken, "", nil)
 	if err != nil || len(p.Listed) != 1 || !p.Listed[0].Pending || p.Listed[0].Date != "2026-11-12" {
 		t.Fatalf("page = %+v, %v", p, err)
 	}
 	f.answers[card] = say(200, `{"transactions":[{"entry_reference":"20261112-1","transaction_amount":{"currency":"EUR","amount":"30"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-30","value_date":"2026-11-30","transaction_date":"2026-11-12","remittance_information":["Train"]}]}`)
-	q, err := c.Sync(ctx, item.AccessToken, p.NextCursor)
+	q, err := c.Sync(ctx, item.AccessToken, p.NextCursor, nil)
 	if err != nil || len(q.Listed) != 1 || q.Listed[0].Pending || q.Listed[0].Date != "2026-11-12" || q.Listed[0].ID != p.Listed[0].ID || len(q.Removed) != 0 {
 		t.Fatalf("page = %+v, %v", q, err)
 	}
@@ -295,12 +334,12 @@ func TestAPendingLineBookedUnderAnotherIDIsRemoved(t *testing.T) {
 	const cur = "GET /accounts/u-cur/transactions"
 	const line = `{"transaction_amount":{"currency":"EUR","amount":"3"},"credit_debit_indicator":"DBIT","transaction_date":"2026-11-17","remittance_information":["Coffee"],`
 	f.answers[cur] = say(200, `{"transactions":[`+line+`"status":"PDNG"},`+line+`"status":"PDNG"}]}`)
-	p, err := c.Sync(ctx, item.AccessToken, "")
+	p, err := c.Sync(ctx, item.AccessToken, "", nil)
 	if err != nil || len(p.Listed) != 2 || p.Listed[0].ID == p.Listed[1].ID {
 		t.Fatalf("page = %+v, %v", p, err)
 	}
 	f.answers[cur] = say(200, `{"transactions":[`+line+`"status":"PDNG"},`+line+`"status":"BOOK","booking_date":"2026-11-17"}]}`)
-	q, err := c.Sync(ctx, item.AccessToken, p.NextCursor)
+	q, err := c.Sync(ctx, item.AccessToken, p.NextCursor, nil)
 	if err != nil || len(q.Listed) != 2 || len(q.Removed) != 1 || q.Removed[0] != p.Listed[1].ID {
 		t.Fatalf("page = %+v, %v; before %+v", q, err, p.Listed)
 	}
@@ -318,15 +357,58 @@ func TestLineIDsSurviveANewLoginAndDifferBetweenUsers(t *testing.T) {
 		{"entry_reference":"1","transaction_amount":{"currency":"EUR","amount":"1"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-10"},
 		{"entry_reference":"1","transaction_amount":{"currency":"EUR","amount":"2"},"credit_debit_indicator":"DBIT","status":"BOOK","booking_date":"2026-11-10"}]}`)
 	ids := func(user string) [2]string {
-		p, err := c.Sync(ctx, linked(t, f, c, user).AccessToken, "")
+		p, err := c.Sync(ctx, linked(t, f, c, user).AccessToken, "", nil)
 		if err != nil || len(p.Listed) != 2 {
 			t.Fatalf("page = %+v, %v", p, err)
 		}
 		return [2]string{p.Listed[0].ID, p.Listed[1].ID}
 	}
-	a, again, b := ids("u1"), ids("u1"), ids("u2")
-	if a != again || a[0] == a[1] || a[0] == b[0] {
-		t.Fatalf("ids = %v %v %v", a, again, b)
+	check := func(what string) {
+		t.Helper()
+		a, again, b := ids("u1"), ids("u1"), ids("u2")
+		if a != again || a[0] == a[1] || a[0] == b[0] || a[1] == b[1] {
+			t.Fatalf("%s: ids = %v %v %v", what, a, again, b)
+		}
+	}
+	check("a reference repeated with another amount")
+	const line = `"transaction_amount":{"currency":"EUR","amount":"1"},"credit_debit_indicator":"DBIT","remittance_information":["Coffee"],"status":`
+	for what, rows := range map[string]string{
+		"a reference repeated another day": `{"entry_reference":"1",` + line + `"BOOK","booking_date":"2026-11-10"},{"entry_reference":"1",` + line + `"BOOK","booking_date":"2026-11-11"}`,
+		"booked without a reference":       `{` + line + `"BOOK","booking_date":"2026-11-10"},{` + line + `"BOOK","booking_date":"2026-11-10"}`,
+		"pending without a reference":      `{` + line + `"PDNG","transaction_date":"2026-11-17"},{` + line + `"PDNG","transaction_date":"2026-11-17"}`,
+	} {
+		f.answers["GET /accounts/u-cur/transactions"] = say(200, `{"transactions":[`+rows+`]}`)
+		check(what)
+	}
+}
+
+func TestAccountsOfOneIBANAndWithoutACurrency(t *testing.T) {
+	f, c := newFake(t)
+	f.answers["POST /sessions"] = say(200, `{"session_id":"s-1","aspsp":{"name":"Banque Test"},"accounts":[
+		{"uid":"u-eur","identification_hash":"h-1","cash_account_type":"CACC","currency":"EUR"},
+		{"uid":"u-usd","identification_hash":"h-1","cash_account_type":"CACC","currency":"USD"},
+		{"uid":"u-unsaid","identification_hash":"h-2","cash_account_type":"CACC","currency":"XXX"},
+		{"uid":"u-several","identification_hash":"h-3","cash_account_type":"CACC","currency":"XXX"}]}`)
+	f.answers["GET /accounts/u-unsaid/balances"] = say(200, `{"balances":[{"balance_type":"CLBD","balance_amount":{"currency":"EUR","amount":"10"}}]}`)
+	f.answers["GET /accounts/u-several/balances"] = say(200, `{"balances":[{"balance_type":"CLBD","balance_amount":{"currency":"EUR","amount":"10"}},
+		{"balance_type":"CLBD","balance_amount":{"currency":"USD","amount":"20"}}]}`)
+	item, err := c.FinishLogin(ctx, "u1", url.Values{"code": {"c-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Accounts(ctx, item.AccessToken)
+	if err != nil || len(got.List) != 4 {
+		t.Fatalf("accounts = %+v, %v", got, err)
+	}
+	eur, usd, unsaid, several := got.List[0], got.List[1], got.List[2], got.List[3]
+	if eur.ID == usd.ID {
+		t.Errorf("two currencies of one IBAN share the id %s", eur.ID)
+	}
+	if unsaid.Currency != "EUR" || unsaid.Balance == nil || unsaid.Balance.Current.Minor() != 1000 {
+		t.Errorf("currency not said = %+v", unsaid)
+	}
+	if several.Currency != "" || several.Balance != nil {
+		t.Errorf("several currencies = %+v", several)
 	}
 }
 
@@ -345,14 +427,14 @@ func TestErrorsNeverTellMoreThanACode(t *testing.T) {
 	} {
 		body, _ := json.Marshal(map[string]string{"error": x.code, "message": "about FR76"})
 		f.answers[cur] = say(x.status, string(body))
-		_, err := c.Sync(ctx, item.AccessToken, "")
+		_, err := c.Sync(ctx, item.AccessToken, "", nil)
 		if err == nil || strings.Contains(err.Error(), "FR76") || (x.want != nil && !errors.Is(err, x.want)) {
 			t.Errorf("%d %s = %v, want %v", x.status, x.code, err, x.want)
 		}
 	}
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := c.Sync(stopped, item.AccessToken, ""); !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "u-cur") {
+	if _, err := c.Sync(stopped, item.AccessToken, "", nil); !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "u-cur") {
 		t.Errorf("transport error = %v", err)
 	}
 }
@@ -392,5 +474,22 @@ func TestAccountsHideWhatIsNotANameOrANumber(t *testing.T) {
 		if [2]string{a.Name, a.Mask} != want[i] {
 			t.Errorf("account %d = %q %q, want %q", i, a.Name, a.Mask, want[i])
 		}
+	}
+}
+
+func TestAnAccountNotWantedIsNotRead(t *testing.T) {
+	f, c := newFake(t)
+	item := linked(t, f, c, "u1")
+	accs, err := c.Accounts(ctx, item.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answers["GET /accounts/u-cur/transactions"] = say(200, nothing)
+	f.answers["GET /accounts/u-card/transactions"] = say(400, `{"error":"ASPSP_ERROR"}`)
+	if _, err := c.Sync(ctx, item.AccessToken, "", nil); err == nil {
+		t.Fatal("want the error of an account that is wanted")
+	}
+	if _, err := c.Sync(ctx, item.AccessToken, "", []string{accs.List[1].ID}); err != nil {
+		t.Fatal(err)
 	}
 }

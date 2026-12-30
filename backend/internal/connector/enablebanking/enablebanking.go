@@ -45,6 +45,8 @@ const (
 	recentDays = 89
 	// overlapDays are read again at each sync, for lines posted late.
 	overlapDays = 10
+	// unreadMark starts what the cursor says of an account that could not be read (see Sync); no line's id starts with it.
+	unreadMark = "!"
 	// maxPages bounds one account's transactions in one sync.
 	maxPages = 200
 	// defaultConsent is for a bank that does not say how long a login may last.
@@ -299,9 +301,10 @@ type accessAccount struct {
 	Limit    *decimal.Decimal `json:"limit,omitempty"`
 }
 
-// id is the account's for ever. The bank's own hash is made shorter: without an IBAN it exceeds the 191 characters an id may have.
+// id is the account's for ever. The hash given is often the IBAN's alone, which the accounts in several currencies of one IBAN
+// share: the currency tells them apart. It is made shorter: without an IBAN it exceeds the 191 characters an id may have.
 func (x accessAccount) id() string {
-	h := sha256.Sum256([]byte(x.Hash))
+	h := sha256.Sum256(fmt.Appendf(nil, "%q %s", x.Hash, x.Currency))
 	return hex.EncodeToString(h[:16])
 }
 
@@ -412,16 +415,18 @@ func (c *Client) Accounts(ctx context.Context, accessToken string) (connector.Ac
 	for _, x := range a.Accounts {
 		acc := connector.Account{ID: x.id(), Name: x.Name, Mask: x.Mask}
 		acc.Type, acc.Subtype = typeOf(x.Type)
-		if x.Currency != "XXX" { // "no currency", or several
-			acc.Currency = x.Currency
-			var bs struct {
-				Balances []balance `json:"balances"`
-			}
-			err := c.call(ctx, "balances", http.MethodGet, "/accounts/"+url.PathEscape(x.UID)+"/balances", nil, nil, &bs)
-			var refused *connector.Error
-			if err != nil && !errors.As(err, &refused) { // an account the bank gives no balance of is still an account
-				return connector.Accounts{}, err
-			}
+		var bs struct {
+			Balances []balance `json:"balances"`
+		}
+		err := c.call(ctx, "balances", http.MethodGet, "/accounts/"+url.PathEscape(x.UID)+"/balances", nil, nil, &bs)
+		var refused *connector.Error
+		if err != nil && !errors.As(err, &refused) { // an account the bank gives no balance of is still an account
+			return connector.Accounts{}, err
+		}
+		if x.Currency == "XXX" || x.Currency == "" { // the bank does not say, or there are several: its balances tell
+			x.Currency = currencyOf(bs.Balances)
+		}
+		if acc.Currency = x.Currency; x.Currency != "" {
 			acc.Balance = balanceOf(x, bs.Balances, c.now())
 		}
 		out.List = append(out.List, acc)
@@ -434,6 +439,18 @@ type balance struct {
 	Type    string `json:"balance_type"`
 	Changed string `json:"last_change_date_time"`
 	Date    string `json:"reference_date"`
+}
+
+// currencyOf is the one currency of an account's balances ("": none, or several).
+func currencyOf(bs []balance) string {
+	cur := ""
+	for _, b := range bs {
+		if c := b.Amount.Currency; c == "" || c == "XXX" || (cur != "" && c != cur) {
+			return ""
+		}
+		cur = b.Amount.Currency
+	}
+	return cur
 }
 
 // Balance types that say what an account holds now, best first: booked, then expected, then available. Opening ones, those of the
@@ -453,8 +470,10 @@ func balanceOf(x accessAccount, bs []balance, now time.Time) *connector.Balance 
 	var out *connector.Balance
 	for _, t := range balanceTypes {
 		b, ok := latest[t]
-		if !ok || (x.Type == "CARD" && isAvailable(t) && b.Amount.Amount.IsPositive()) {
-			continue // a card's positive available balance is the credit left, not what it holds
+		if !ok || (x.Type == "CARD" && isAvailable(t)) {
+			// a card's available balance is the credit left or, negative, the purchases of a deferred debit card not booked
+			// yet: they come as lines at the statement, so an opening balance made of it would count them twice
+			continue
 		}
 		held := b.Amount.Amount
 		if x.Type == "LOAN" { // owed, whichever sign the bank gives it
@@ -469,6 +488,9 @@ func balanceOf(x accessAccount, bs []balance, now time.Time) *connector.Balance 
 			out.AsOf = at
 		} else if at, err := time.Parse(time.DateOnly, b.Date); err == nil && !at.After(now) {
 			out.AsOf = at
+		}
+		if at, err := time.Parse(time.DateOnly, b.Date); t == "CLBD" && err == nil && !at.After(now) {
+			out.ClosedOn = b.Date // often yesterday's, when today's lines are already told
 		}
 		break
 	}
@@ -513,21 +535,44 @@ type transaction struct {
 
 // Sync implements connector.Connector: the whole period since cursor, of every account, in one page. The cursor is the day it
 // was read, then the ids of the lines pending that day: a bank often gives another id to a line once it is booked, or none
-// before, so those no longer pending are told removed.
-func (c *Client) Sync(ctx context.Context, accessToken, cursor string) (connector.SyncPage, error) {
+// before, so those no longer pending are told removed. An account the bank did not let read that day is there too, as unreadMark,
+// its id, ":" and the day it was last read (none: never): once it can be read again, its lines are asked from there.
+func (c *Client) Sync(ctx context.Context, accessToken, cursor string, skip []string) (connector.SyncPage, error) {
 	a, err := open(accessToken)
 	if err != nil {
 		return connector.SyncPage{}, err
 	}
 	day, before, _ := strings.Cut(cursor, " ")
-	from, to, next, err := connector.Window(day, c.now(), historyDays, overlapDays)
+	var waiting []string // the ids of the lines pending then
+	unread := map[string]string{}
+	for _, f := range strings.Fields(before) {
+		if f, is := strings.CutPrefix(f, unreadMark); is {
+			id, last, _ := strings.Cut(f, ":")
+			unread[id] = last
+		} else {
+			waiting = append(waiting, f)
+		}
+	}
+	_, _, next, err := connector.Window(day, c.now(), historyDays, overlapDays)
 	if err != nil {
 		return connector.SyncPage{}, err
 	}
 	var booked, pending []connector.Transaction
 	for _, x := range a.Accounts {
+		if slices.Contains(skip, x.id()) {
+			continue
+		}
+		last, was := unread[x.id()]
+		if !was {
+			last = day
+		}
+		from, to, _, err := connector.Window(last, c.now(), historyDays, overlapDays)
+		if err != nil {
+			return connector.SyncPage{}, err
+		}
 		rows, err := c.transactions(ctx, x.UID, from, to)
 		if hasCode(err, "ASPSP_ACCOUNT_NOT_ACCESSIBLE") {
+			next += " " + unreadMark + x.id() + ":" + last
 			continue // the bank shows this account but not its lines: the others must not wait for it
 		}
 		if err != nil {
@@ -545,26 +590,34 @@ func (c *Client) Sync(ctx context.Context, accessToken, cursor string) (connecto
 		}
 	}
 	// apart: the rank of a booked line must not depend on the pending ones, which go away
-	connector.FillIDs(booked)
-	connector.FillIDs(pending)
+	fillIDs(a.User, booked, "h-")
+	fillIDs(a.User, pending, "p-") // never the id of a booked line that says the same
 	now := map[string]bool{}
 	for _, t := range booked {
 		now[t.ID] = true
 	}
-	for i, t := range pending {
-		if id, made := strings.CutPrefix(t.ID, "h-"); made { // never the id of a booked line that says the same
-			pending[i].ID = "p-" + id
-		}
-		now[pending[i].ID] = true
-		next += " " + pending[i].ID
+	for _, t := range pending {
+		now[t.ID] = true
+		next += " " + t.ID
 	}
 	var removed []string
-	for _, id := range strings.Fields(before) {
+	for _, id := range waiting {
 		if !now[id] {
 			removed = append(removed, id)
 		}
 	}
 	return connector.SyncPage{Listed: append(booked, pending...), Removed: removed, NextCursor: next, HistoryComplete: true}, nil
+}
+
+// fillIDs is connector.FillIDs with ids of user's own (see access.User), which start with prefix.
+func fillIDs(user string, txs []connector.Transaction, prefix string) {
+	connector.FillIDs(txs)
+	for i, t := range txs {
+		if id, made := strings.CutPrefix(t.ID, "h-"); made {
+			h := sha256.Sum256(fmt.Appendf(nil, "%q %s", user, id))
+			txs[i].ID = prefix + hex.EncodeToString(h[:16])
+		}
+	}
 }
 
 // transactions reads every page of an account's period.
@@ -625,8 +678,8 @@ func convert(user string, x accessAccount, r transaction) connector.Transaction 
 	default:
 		t.Amount = amt
 	}
-	if r.Reference != "" { // unique within its account only, and some banks repeat it: the amount tells those apart
-		h := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %s %s", user, x.Hash, r.Reference, value.String(), r.Amount.Currency))
+	if r.Reference != "" { // unique within its account only, and some banks repeat it: the day and the amount tell those apart
+		h := sha256.Sum256(fmt.Appendf(nil, "%q %s %q %s %s %s", user, x.id(), r.Reference, t.Date, value.String(), r.Amount.Currency))
 		t.ID = "r-" + hex.EncodeToString(h[:16])
 	}
 	return t
